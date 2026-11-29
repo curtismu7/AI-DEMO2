@@ -1,7 +1,7 @@
 # CIMD client documents for PingOne Privilege
 
-- **Date:** 2026-10-07
-- **Status:** built and deployed to the SE host. Privilege has not yet been shown to accept our own documents (see "What is verified").
+- **Date:** 2026-10-07 (updated 2026-11-29)
+- **Status:** built and deployed to the SE host. The PingFederate CIMD flow was exercised end to end on 2026-11-29 (see `docs/demo-readiness.md` row "Both CIMD blockers cleared"). Privilege has not yet been shown to accept our own documents (see "What is verified"); the 2026-11-29 attempt was blocked by the local Privilege desktop agent being wedged (port 8643 not listening, `cyonagent_mac` stuck — see "Next steps").
 - **Related:** AI-DEMO2 PR #997 (`f94ca9124`) and PR #1000 (`9686a37`); `demo_api_server/routes/cimdAgentMetadata.js`
 
 ## The short version
@@ -131,6 +131,8 @@ What we opened is deliberately small:
 2. If the Status shows the name and a redirect count, repeat for the other agents.
 3. Try a real sign-in with one of those client ids, to confirm the redirect address is accepted end to end.
 4. Decide whether the server-side agents need this at all, or whether it is only for interactive MCP clients.
+
+**2026-11-29 attempt:** step 1 could not be run. The local Privilege console API (`https://local.procyon.ai:8643`) stopped answering: the port is closed, and the `cyonagent_mac` agent process (running as root since 24 Nov) is stuck spinning — it survives app relaunch and cannot be killed without sudo. Recovery: quit the PingOne Privilege app, then from a shell with sudo: `sudo kill -9 <cyonagent_mac pid>`, relaunch the app, and confirm `lsof -nP -iTCP:8643` shows a LISTEN before retrying the console API per `.claude/skills/privilege-console-api/SKILL.md`.
 
 ## Appendix
 
