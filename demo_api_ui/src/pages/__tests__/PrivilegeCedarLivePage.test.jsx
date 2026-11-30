@@ -79,10 +79,17 @@ describe('PrivilegeCedarLivePage (live): the start-here content', () => {
     expect(steps[0]).toHaveTextContent('Step 1 of 3');
     expect(steps[2]).toHaveTextContent('Step 3 of 3');
     const hold = screen.getByTestId('pcl-policy-hitl-opensearch');
-    expect(hold).toHaveTextContent('Active');
-    expect(hold).toHaveTextContent('console copy read 2026-11-16');
+    expect(hold.querySelector('summary .pu-chip--neutral')).toHaveTextContent('Console copy');
+    expect(hold.querySelector('.pu-chip--ok')).toBeNull();
+    expect(hold.querySelector('summary')).toHaveTextContent('Console copy');
+    expect(hold).toHaveTextContent('console copy read 2026-11-16, state then Active; this page does not read the console');
     expect(hold).toHaveTextContent('Action::"mcp:InvokeUnattended"');
-    expect(screen.getByTestId('pcl-policy-pftoken-scope-search')).toHaveTextContent('context.token.scopes.contains');
+    const scope = screen.getByTestId('pcl-policy-pftoken-scope-search');
+    expect(scope).toHaveTextContent('context.token.scopes.contains');
+    expect(scope.querySelector('summary .pu-chip--neutral')).toHaveTextContent('Console copy');
+    expect(scope.querySelector('.pu-chip--ok')).toBeNull();
+    expect(scope.querySelector('summary')).toHaveTextContent('Console copy');
+    expect(scope).toHaveTextContent('state then Active; this page does not read the console');
     const allow = screen.getByTestId('pcl-policy-pftoken-actsub-allow');
     expect(allow).not.toHaveTextContent('Active');
     expect(allow.querySelector('.pu-chip--ok')).toBeNull();
@@ -540,5 +547,18 @@ describe('PrivilegeCedarLivePage (walkthrough twin, live=false)', () => {
     expect(screen.getByTestId('pcl-measured')).toBeInTheDocument();
     const hrefs = screen.getAllByRole('link').map((a) => a.getAttribute('href'));
     expect(hrefs).toContain('/privilege-cedar-live');
+  });
+
+
+  it('the public walkthrough chips are neutral console copies, with the recorded state as history', () => {
+    page({ live: false });
+    const hold = screen.getByTestId('pcl-policy-hitl-opensearch');
+    expect(hold.querySelector('summary .pu-chip--neutral')).toHaveTextContent('Console copy');
+    expect(hold.querySelector('.pu-chip--ok')).toBeNull();
+    expect(hold).toHaveTextContent('console copy read 2026-11-16, state then Active; this page does not read the console');
+    const scope = screen.getByTestId('pcl-policy-pftoken-scope-search');
+    expect(scope.querySelector('summary .pu-chip--neutral')).toHaveTextContent('Console copy');
+    expect(scope.querySelector('.pu-chip--ok')).toBeNull();
+    expect(scope).toHaveTextContent('console copy read 2026-11-16, state then Active; this page does not read the console');
   });
 });
