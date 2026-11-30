@@ -73,7 +73,11 @@ describe('privilege/NAMING-CONVENTION.md is a live standard', () => {
     const shapes = [...CEDAR_SCRIPT.match(/const SHAPES = \[([^\]]*)\]/)[1].matchAll(/'([a-z]+)'/g)].map((m) => m[1]);
     const tools = [...CEDAR_SCRIPT.match(/const TOOLS = \{([^}]*)\}/)[1].matchAll(/(\w+Tool):\s*'([a-z]+)'/g)].map((m) => [m[1], m[2]]);
     expect(shapes).toEqual(['scope', 'actsub', 'block']);
-    expect(tools.length).toBe(3);
+    expect(tools.length).toBe(4);
+    expect(tools).toContainEqual(['ClusterHealthTool', 'health']);
+    const defaults = [...CEDAR_SCRIPT.match(/const DEFAULT_TOOL = \{([^}]*)\}/)[1].matchAll(/(\w+):\s*'(\w+Tool)'/g)].map((m) => [m[1], m[2]]);
+    expect(defaults).toEqual([['scope', 'SearchIndexTool'], ['actsub', 'ListIndexTool'], ['block', 'ClusterHealthTool']]);
+    for (const [shape, tool] of defaults) expect(DOC).toContain(`\`${shape}\` on \`${tool}\``);
     for (const w of shapes) expect(DOC).toMatch(new RegExp(`\\|\\s*\`${w}\`\\s*\\|`));
     for (const [tool, word] of tools) expect(DOC).toMatch(new RegExp(`\\|\\s*\`${word}\`\\s*\\|\\s*\`${tool}\`\\s*\\|`));
   });

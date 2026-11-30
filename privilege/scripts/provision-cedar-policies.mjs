@@ -1,18 +1,26 @@
 #!/usr/bin/env node
 // Owner-run: create the Cedar AI policies the cedar-in-privilege lab's Real mode needs on ONE door, or read them back.
 //
-//   shapes (one policy per door + shape + tool):
-//     scope    refuse <tool> unless the token's scopes contain --scope        (PF-TOKEN-EXCHANGE-PASS-AGENT-TOKEN.md part I, measured 2026-10-27)
-//     actsub   refuse <tool> unless the token's act.sub contains --agent      (PF-CLAIMS-IN-CEDAR-POLICIES.md, measured 2026-11-16)
-//     block    refuse <tool> for every caller of the door                     (the console builder's "Refuse the request" text; reply wording NOT captured)
-//   The human-in-the-loop HOLD is not made here: create-hitl-banking-door.py creates it (name `<door>-hold`). Do not duplicate it.
-//   Read-only tools only: CountTool, ListIndexTool, SearchIndexTool.
+//   shapes (one policy per door + shape + tool), each with its OWN read-only tool so a refusal is unambiguous:
+//     actsub   refuse ListIndexTool unless the token's act.sub contains --agent   (PF-CLAIMS-IN-CEDAR-POLICIES.md, measured 2026-11-16)
+//              CountTool is the served control: it carries no gate, so an allowed call proves the door itself is fine
+//     scope    refuse SearchIndexTool unless the token's scopes contain --scope    (PF-TOKEN-EXCHANGE-PASS-AGENT-TOKEN.md part I, measured 2026-10-27)
+//     block    refuse ClusterHealthTool for every caller of the door               (the console builder's "Refuse the request" text; reply wording NOT captured)
+//   --tool overrides the default, but --apply refuses (exit 2) to put a second gate KIND on a tool that already has one on the same door
+//   (it reads the existing policies back to check; a dry run cannot look). Same kind again is an update.
+//   The door's GRANT must permit each of the four tools (CountTool, ListIndexTool, SearchIndexTool, ClusterHealthTool), or a refusal would come from
+//   the grant, not the policy. UNVERIFIED that the grant permits ClusterHealthTool: check it before trusting a block refusal.
+//   The human-in-the-loop HOLD is not made here: create-hitl-banking-door.py makes it (`lab-banking-hitl-hold`, for that door only). Do not duplicate it.
+//   Read-only tools only.
 //
 // SAFE BY DEFAULT
-//   * No --apply = DRY RUN: prints the exact request body and the Cedar text and makes NO network call.
+//   * No --apply = DRY RUN: prints the exact request body and the Cedar text and makes NO network call. It needs no tenant (a placeholder is shown).
+//   * --apply and --list REQUIRE --tenant (or PRIV_TENANT) and print the tenant they use. There is no built-in tenant.
 //   * State is Candidate (validated and stored, NOT ENFORCED: the call still goes through) unless --state Active.
 //     --apply with --state Active also needs --confirm <the policy name>, because an Active forbid changes what the live door refuses for
 //     every caller (the door lab-pftoken-full is shared with the PingFederate token labs).
+//   * --apply never lowers enforcement silently: if the policy already exists as Active and the new State is Candidate, it REFUSES (exit 1, nothing
+//     changed, the door would fail OPEN) unless you add --confirm-downgrade, which prints a loud warning and then writes.
 //   * --list is read-only (GET only). There is NO delete mode: no DELETE route for AI policies is documented or has been proven.
 //     GAP, owner-run console step until a throwaway test proves the route: delete a policy in the console (Access Management, AI Policies,
 //     the policy, Delete), or press Disable to stop enforcing it. A deleted or disabled policy fails OPEN: the call goes through.
@@ -21,38 +29,53 @@
 //   The older provision-act-sub-cedar-policy.mjs sends x-api-key / x-api-secret (the console "For Developers" key); create-hitl-banking-door.py and
 //   cleanup-rename-apps.mjs send only an x-procyon-session-id and say the local console accepts any scheme, so a 200 does not prove the credentials.
 //   This script reads PROCYON_API_KEY and PROCYON_API_SECRET from the ENVIRONMENT (never from a flag: a flag lands in shell history and `ps`).
-//   If both are set they are sent as x-api-key / x-api-secret; if not, only the session id is sent. Neither value is ever printed.
-//   A new key or secret goes in Bitwarden (owner rule 14), never in chat, a file in the repo or this script's output.
+//   If both are set they are sent as x-api-key / x-api-secret; if only one is set it says so and sends neither; if none, only the session id is sent.
+//   Neither value is ever printed. A new key or secret goes in Bitwarden (owner rule 14), never in chat, a file in the repo or this script's output.
 //
-// After --apply it reads the policy back (State, Validation, PolicyCount, Stages) and POLLS the controller read-back, default every 10 s up to 300 s,
-// until it shows Valid and the State you asked for. That is the CONTROLLER's view. The gateway picks a policy up later (7 s on one 2026-11-16 first
-// poll, about 4 minutes in the 2026-11-23 cleanup), and nothing in the console API shows when. UNVERIFIED: prove it with a door call that should be refused.
+// After --apply it reads the policy back (State, Validation, PolicyCount, Stages) and POLLS the controller read-back, default every 10 s up to 300 s
+// (--poll-interval 1..60 s, --poll-ceiling 10..900 s), until Validation is Valid AND State is the one you planned (for a planned Candidate an empty
+// State also counts: the docs say an API-created policy may read back State ""). It prints the State and Validation it observed. If the controller
+// keeps reporting a different State on 3 reads in a row it stops early (exit 3) instead of waiting out the ceiling.
+// That read-back is the CONTROLLER's view only. The gateway picks a policy up later (7 s on one 2026-11-16 first poll, about 4 minutes in the
+// 2026-11-23 cleanup), and nothing in the console API shows when. A door call that should be refused is the only proof of enforcement.
+//
+// UNVERIFIED: the Cedar matches `context.app == "<door>"`. The naming convention says the gateway sets context.app to the door's name, but that was
+// never measured for lab-pftoken-full; the measured policies used context.app == "pftoken" on the old tenant. If it does not match, the policy never
+// fires and the door fails OPEN. A door call that should be refused is the check.
 //
 // Usage:
-//   node privilege/scripts/provision-cedar-policies.mjs --shape scope  --tool SearchIndexTool --scope opensearch:search [--door lab-pftoken-full]
-//   node privilege/scripts/provision-cedar-policies.mjs --shape actsub --tool CountTool --agent <act.sub value>
-//   node privilege/scripts/provision-cedar-policies.mjs --shape block  --tool ListIndexTool
-//   add --apply to write; --state Active (with --confirm <name>) to enforce; --list [--door X] to read back.
+//   node privilege/scripts/provision-cedar-policies.mjs --shape actsub --agent <act.sub value> [--tool ListIndexTool] [--door lab-pftoken-full]
+//   node privilege/scripts/provision-cedar-policies.mjs --shape scope  --scope opensearch:search [--tool SearchIndexTool]
+//   node privilege/scripts/provision-cedar-policies.mjs --shape block  [--tool ClusterHealthTool]
+//   add --apply (with --tenant) to write; --state Active (with --confirm <name>) to enforce; --list --tenant <uuid> [--door X] to read back.
 //   Optional: --tenant <uuid> (or PRIV_TENANT), --poll-ceiling <sec>, --poll-interval <sec>; console URL from PROCYON_URL
 //   (default https://local.procyon.ai:8643; only local.procyon.ai, localhost and 127.0.0.1 are accepted because TLS verification is switched off for it).
-//   Exit: 0 ok | 1 refused or bad flags | 2 the controller says the policy is Invalid | 3 poll ceiling reached | 4 console error.
-// Names follow privilege/NAMING-CONVENTION.md section 1: <door>-<what>-<tool word>, what = scope|actsub|block, tool word = count|list|search.
+//   Exit: 0 ok | 1 refused or bad flags | 2 the controller says the policy is Invalid, or a bad --poll-* value, no tenant, or a second gate kind on a tool
+//         (the message says which) | 3 poll ceiling reached or State never matched | 4 console error.
+// Names follow privilege/NAMING-CONVENTION.md section 1: <door>-<what>-<tool word>, what = scope|actsub|block, tool word = count|list|search|health.
 
 import crypto from 'node:crypto';
 
-// The three read-only tools of the lab's door and their tool words (the last part of the policy name).
-const TOOLS = { CountTool: 'count', ListIndexTool: 'list', SearchIndexTool: 'search' };
+// The four read-only tools of the lab's door and their tool words (the last part of the policy name).
+const TOOLS = { CountTool: 'count', ListIndexTool: 'list', SearchIndexTool: 'search', ClusterHealthTool: 'health' };
 const SHAPES = ['scope', 'actsub', 'block'];
-const DEFAULT_TENANT = '5bfb4e12-8d71-4b81-8ef8-940b91728c05';
+// One tool per gate kind, so a refusal can only come from that kind. CountTool is the served control and carries no gate.
+const DEFAULT_TOOL = { scope: 'SearchIndexTool', actsub: 'ListIndexTool', block: 'ClusterHealthTool' };
 const DEFAULT_DOOR = 'lab-pftoken-full';
+const TENANT_PLACEHOLDER = '<TENANT-UUID: set --tenant or PRIV_TENANT>';
 const LOCAL_HOSTS = ['local.procyon.ai', 'localhost', '127.0.0.1'];
 // Values are written between double quotes in Cedar: refuse anything that could close the string or add a clause.
 const SAFE = /^[A-Za-z0-9._:/@-]+$/;
 const DOOR_OK = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const VALUE_FLAGS = ['door', 'shape', 'tool', 'scope', 'agent', 'state', 'tenant', 'confirm', 'poll-ceiling', 'poll-interval'];
-const BOOL_FLAGS = ['apply', 'list', 'help'];
+const BOOL_FLAGS = ['apply', 'list', 'help', 'confirm-downgrade'];
+const RANK = { Candidate: 1, Active: 2 }; // enforcement level; "" reads as Candidate; anything else (Disabled ...) is 0
+const STABLE_READS = 3; // identical wrong-State reads in a row before the poll gives up early
+const POLL = { ceiling: [10, 900, 300], interval: [1, 60, 10] }; // [min, max, default] seconds
 
-class Refusal extends Error {}
+class Refusal extends Error {
+  constructor(message, code = 1) { super(message); this.code = code; }
+}
 
 function parseArgs(argv) {
   const out = {};
@@ -75,6 +98,33 @@ function resolveTool(t) {
   return full;
 }
 
+// A policy name this script makes: <door>-<scope|actsub|block>-<tool word>. Returns { shape, word } or null.
+const gateOf = (name, door) => {
+  const m = name.startsWith(`${door}-`) && name.slice(door.length + 1).match(/^(scope|actsub|block)-(count|list|search|health)$/);
+  return m ? { shape: m[1], word: m[2] } : null;
+};
+const isOurs = (name, door) => Boolean(gateOf(name, door)) || name === `${door}-hold`;
+const effState = (p) => p?.State || 'Candidate'; // an API-created policy may read back State "": the docs say that is Candidate
+const shownState = (s) => (s ? s : '(empty)');
+
+function pollSetting(args, flag) {
+  const [min, max, dflt] = POLL[flag];
+  const raw = args[`poll-${flag}`];
+  if (raw === undefined) return dflt;
+  const n = raw.trim() === '' ? NaN : Number(raw);
+  if (!Number.isFinite(n) || n < min || n > max) throw new Refusal(`--poll-${flag} must be a number from ${min} to ${max} seconds, got "${raw}"`, 2);
+  return n;
+}
+
+function resolveTenant(args) {
+  const t = args.tenant || process.env.PRIV_TENANT || '';
+  if (t && !/^[0-9a-f-]{36}$/.test(t)) throw new Refusal('--tenant must be a tenant UUID');
+  return t;
+}
+const needTenant = (tenant, why) => {
+  if (!tenant) throw new Refusal(`${why} needs a tenant: pass --tenant <uuid> or set PRIV_TENANT. There is no built-in tenant.`, 2);
+};
+
 function buildCedar({ shape, door, tool, scope, agent }) {
   const head = `forbid (principal, action == Action::"mcp:Invoke", resource == Tool::"${tool}")`;
   const when = `when   { context.app == "${door}" }`;
@@ -94,8 +144,7 @@ function buildPlan(args) {
   if (!SHAPES.includes(shape)) throw new Refusal(`--shape must be one of ${SHAPES.join(', ')} (the hold is made by create-hitl-banking-door.py), got "${shape ?? ''}"`);
   const door = args.door || DEFAULT_DOOR;
   if (!DOOR_OK.test(door)) throw new Refusal(`--door "${door}" must be lowercase letters, digits and - (naming convention section 1)`);
-  if (!args.tool) throw new Refusal('--tool is required');
-  const tool = resolveTool(args.tool);
+  const tool = resolveTool(args.tool || DEFAULT_TOOL[shape]);
   const need = { scope: ['scope'], actsub: ['agent'], block: [] }[shape];
   for (const f of ['scope', 'agent']) {
     if (need.includes(f) && !args[f]) throw new Refusal(`--${f} is required for --shape ${shape}`);
@@ -104,8 +153,10 @@ function buildPlan(args) {
   }
   const state = args.state || 'Candidate';
   if (!['Candidate', 'Active'].includes(state)) throw new Refusal(`--state must be Candidate or Active, got "${state}"`);
-  const tenant = args.tenant || process.env.PRIV_TENANT || DEFAULT_TENANT;
-  if (!/^[0-9a-f-]{36}$/.test(tenant)) throw new Refusal('--tenant must be a tenant UUID');
+  const pollCeiling = pollSetting(args, 'ceiling');
+  const pollInterval = pollSetting(args, 'interval');
+  if (pollInterval > pollCeiling) throw new Refusal(`--poll-interval (${pollInterval} s) must not be longer than --poll-ceiling (${pollCeiling} s)`, 2);
+  const tenant = resolveTenant(args) || TENANT_PLACEHOLDER;
   const name = `${door}-${shape}-${TOOLS[tool]}`;
   const cedar = buildCedar({ shape, door, tool, scope: args.scope, agent: args.agent });
   const what = { scope: `scope gate: ${tool} needs the ${args.scope} scope`, actsub: `act.sub gate: only ${args.agent} may call ${tool}`, block: `block: ${tool} is refused for every caller` }[shape];
@@ -117,7 +168,7 @@ function buildPlan(args) {
     State: state,
     Spec: { Description: `${what} on ${door}. Created by provision-cedar-policies.mjs.`, Cedar: cedar, AuthoringMode: 'text', TemplateID: '', TemplateParams: { Map: {} } },
   };
-  return { shape, door, tool, state, tenant, name, cedar, body };
+  return { shape, door, tool, state, tenant, name, cedar, body, pollCeiling, pollInterval };
 }
 
 function consoleUrl() {
@@ -134,12 +185,23 @@ const scrub = (text) => [process.env.PROCYON_API_KEY, process.env.PROCYON_API_SE
 const say = (...a) => console.log(scrub(a.join(' ')));
 const fail = (code, msg) => { console.error(scrub(msg)); process.exit(code); };
 
+function credentialsLine() {
+  const key = Boolean(process.env.PROCYON_API_KEY);
+  const secret = Boolean(process.env.PROCYON_API_SECRET);
+  if (key && secret) return 'credentials: PROCYON_API_KEY and PROCYON_API_SECRET sent as x-api-key / x-api-secret (values not shown)';
+  const sent = 'sending only the session id header (what create-hitl-banking-door.py does; UNVERIFIED that writes work this way)';
+  if (key) return `credentials: only the key is set; both are needed (PROCYON_API_KEY and PROCYON_API_SECRET), so neither is sent; ${sent}`;
+  if (secret) return `credentials: only the secret is set; both are needed (PROCYON_API_KEY and PROCYON_API_SECRET), so neither is sent; ${sent}`;
+  return `credentials: none set; ${sent}`;
+}
+
 function makeApi(tenant) {
   const base = consoleUrl();
   const headers = { 'content-type': 'application/json', accept: 'application/json' };
-  const hasCreds = Boolean(process.env.PROCYON_API_KEY && process.env.PROCYON_API_SECRET);
-  if (hasCreds) { headers['x-api-key'] = process.env.PROCYON_API_KEY; headers['x-api-secret'] = process.env.PROCYON_API_SECRET; }
-  const api = async (method, path, payload) => {
+  if (process.env.PROCYON_API_KEY && process.env.PROCYON_API_SECRET) {
+    headers['x-api-key'] = process.env.PROCYON_API_KEY; headers['x-api-secret'] = process.env.PROCYON_API_SECRET;
+  }
+  return async (method, path, payload) => {
     const res = await fetch(`${base}/api/${tenant}/v1/${path}`, {
       method, headers: { ...headers, 'x-procyon-session-id': crypto.randomUUID() },
       body: payload ? JSON.stringify(payload) : undefined, signal: AbortSignal.timeout(30000),
@@ -148,90 +210,132 @@ function makeApi(tenant) {
     if (!res.ok) throw new Error(`${method} ${path} -> ${res.status}: ${text.slice(0, 300)}`);
     try { return JSON.parse(text); } catch { return text; }
   };
-  return { api, hasCreds };
 }
 
 const listPolicies = async (api) => ((await api('GET', 'aipolicys')).AIPolicys || []);
 const summary = (p) => {
   const st = p?.Status || {};
-  return `State: ${p?.State} | Validation: ${st.Validation} | PolicyCount: ${st.PolicyCount} | Stages: ${(st.Stages?.Elems || []).join(', ')}${st.Error ? ` | Error: ${st.Error}` : ''}`;
+  return `State: ${shownState(p?.State)} | Validation: ${st.Validation} | PolicyCount: ${st.PolicyCount} | Stages: ${(st.Stages?.Elems || []).join(', ')}${st.Error ? ` | Error: ${st.Error}` : ''}`;
 };
 
-// The local console serves a self-signed cert. Re-exec once with TLS verification off for this process only (the host was checked above).
+// The local console serves a self-signed cert. Re-exec once with TLS verification off for this process only (the host was checked before).
+// This runs BEFORE anything is printed, so the child is the only process that prints.
 async function ensureTlsOff() {
   if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0') return;
   const { spawnSync } = await import('node:child_process');
-  const r = spawnSync(process.execPath, process.argv.slice(1), { env: { ...process.env, NODE_TLS_REJECT_UNAUTHORIZED: '0' }, stdio: 'inherit' });
+  const r = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], { env: { ...process.env, NODE_TLS_REJECT_UNAUTHORIZED: '0' }, stdio: 'inherit' });
   process.exit(r.status ?? 1);
 }
 
-async function runList(args) {
+async function runList(args, tenant) {
   const door = args.door || DEFAULT_DOOR;
-  if (!DOOR_OK.test(door)) throw new Refusal(`--door "${door}" must be lowercase letters, digits and - (naming convention section 1)`);
-  const tenant = args.tenant || process.env.PRIV_TENANT || DEFAULT_TENANT;
-  consoleUrl();
-  await ensureTlsOff();
-  const { api } = makeApi(tenant);
-  const rows = (await listPolicies(api)).filter((p) => (p.ObjectMeta?.Name || '').startsWith(`${door}-`));
-  say(`read-only: ${rows.length} AI polic${rows.length === 1 ? 'y' : 'ies'} named ${door}-*  (Candidate = stored, NOT enforced)`);
+  const api = makeApi(tenant);
+  say(`tenant: ${tenant} (read only)`);
+  say(credentialsLine());
+  const rows = (await listPolicies(api)).filter((p) => isOurs(p.ObjectMeta?.Name || '', door));
+  say(`read-only: ${rows.length} AI polic${rows.length === 1 ? 'y' : 'ies'} on ${door}, only the exact names this script makes: ${door}-(scope|actsub|block)-(${Object.values(TOOLS).join('|')}) and ${door}-hold (other policies on the door are not shown; Candidate = stored, NOT enforced)`);
   for (const p of rows) say(`${p.ObjectMeta.Name} | ${summary(p)}`);
 }
 
 async function runApply(plan, args) {
-  consoleUrl();
-  await ensureTlsOff();
-  const { api, hasCreds } = makeApi(plan.tenant);
-  say(hasCreds ? 'credentials: PROCYON_API_KEY and PROCYON_API_SECRET sent as x-api-key / x-api-secret (values not shown)' : 'credentials: none set; sending only the session id header (what create-hitl-banking-door.py does; UNVERIFIED that writes work this way)');
-  const existing = (await listPolicies(api)).find((p) => p.ObjectMeta?.Name === plan.name);
-  if (existing && existing.State === plan.state && existing.Spec?.Cedar === plan.cedar) {
+  const api = makeApi(plan.tenant);
+  say(`tenant: ${plan.tenant} (will write to this tenant)`);
+  say(credentialsLine());
+  const all = await listPolicies(api);
+  const existing = all.find((p) => p.ObjectMeta?.Name === plan.name);
+
+  // One gate kind per tool per door: a refusal must have one possible cause.
+  const clash = all.map((p) => ({ p, g: gateOf(p.ObjectMeta?.Name || '', plan.door) }))
+    .find(({ g }) => g && g.word === TOOLS[plan.tool] && g.shape !== plan.shape);
+  if (clash) {
+    throw new Refusal(`one gate kind per tool: ${clash.p.ObjectMeta.Name} already puts a ${clash.g.shape} gate on ${plan.tool}, so a ${plan.shape} gate on it too would make a refusal ambiguous. Nothing was changed. Use another tool for the ${plan.shape} gate (default ${DEFAULT_TOOL[plan.shape]}).`, 2);
+  }
+
+  const lowers = existing && (RANK[existing.State || 'Candidate'] ?? 0) > (RANK[plan.state] ?? 0);
+  if (lowers && !args['confirm-downgrade']) {
+    throw new Refusal(`${plan.name} is already ${existing.State} on door ${plan.door}; writing State ${plan.state} would turn enforcement OFF and the door would fail OPEN (the call goes through). Nothing was changed. Re-run with --confirm-downgrade if you mean it, or leave the policy alone.`);
+  }
+
+  if (existing && effState(existing) === plan.state && existing.Spec?.Cedar === plan.cedar) {
     say(`unchanged: ${plan.name} already has this Cedar and State ${plan.state}; no write`);
   } else {
-    if (existing) say(`exists: ${plan.name} (State ${existing.State}); updating it to State ${plan.state}`);
+    if (lowers) say(`WARNING: DOWNGRADE (--confirm-downgrade given): ${plan.name} goes from ${existing.State} to ${plan.state}. Once the gateway picks it up the door stops refusing ${plan.tool} and fails OPEN (the call goes through).`);
+    if (existing) say(`exists: ${plan.name} (State ${shownState(existing.State)}); updating it to State ${plan.state}`);
     if (existing) await api('PUT', `aipolicys/default/${plan.name}`, { ...plan.body, ObjectMeta: { ...existing.ObjectMeta } });
     else await api('POST', 'aipolicys', plan.body);
     say(existing ? 'updated' : 'created', plan.name);
   }
 
-  const interval = Math.max(0.05, Number(args['poll-interval'] ?? 10)) * 1000;
-  const ceiling = Math.min(600, Number(args['poll-ceiling'] ?? 300)) * 1000;
+  const interval = plan.pollInterval * 1000;
+  const ceiling = plan.pollCeiling * 1000;
+  const matches = (p) => p?.State === plan.state || (plan.state === 'Candidate' && !p?.State);
   const t0 = Date.now();
   let last;
+  let wrongRun = 0;
   for (;;) {
+    const prev = last;
     last = (await listPolicies(api)).find((p) => p.ObjectMeta?.Name === plan.name);
     say(`read-back after ${Math.round((Date.now() - t0) / 1000)} s: ${summary(last)}`);
+    const valid = last?.Status?.Validation === 'Valid';
     if (last?.Status?.Validation === 'Invalid') fail(2, `the controller says ${plan.name} is Invalid${last.Status.Error ? `: ${last.Status.Error}` : ''}`);
-    if (last?.Status?.Validation === 'Valid' && last.State === plan.state) break;
+    if (valid && matches(last)) break;
+    wrongRun = valid && prev && (prev.State || '') === (last.State || '') ? wrongRun + 1 : valid ? 1 : 0;
+    if (valid && wrongRun >= STABLE_READS) {
+      fail(3, `the controller reports State ${JSON.stringify(last.State ?? '')}, not the planned ${plan.state}, on ${STABLE_READS} reads in a row; not waiting for the ceiling. Last: ${summary(last)}`);
+    }
     if (Date.now() - t0 >= ceiling) fail(3, `poll ceiling (${ceiling / 1000} s) reached; the read-back never showed Valid and State ${plan.state}. Last: ${summary(last)}`);
     await new Promise((r) => setTimeout(r, interval));
   }
+  say(`observed: State=${JSON.stringify(last.State ?? '')} Validation=${last.Status.Validation} (the controller's view, not the gateway's)`);
+  say("The read-back is only the controller's view. It cannot see the gateway: a door call that should be refused is the only proof of enforcement. Propagation was 7 s to about 4 minutes when measured. A missing or disabled policy fails OPEN.");
   if (plan.state === 'Candidate') {
     say(`Candidate = NOT ENFORCED. ${plan.name} is stored and validated; the door still lets the call through. Re-run with --state Active --confirm ${plan.name} (after the owner says go) to enforce it.`);
   } else {
-    say(`The controller shows ${plan.name} Active and Valid. That is not proof the gateway enforces it yet: propagation was 7 s to about 4 minutes when measured, and this script cannot see the gateway. Check with a door call that should be refused before trusting it. A missing or disabled policy fails OPEN.`);
+    say(`The controller shows ${plan.name} Active and Valid. That is not proof the gateway enforces it yet: check with a door call that should be refused before trusting it.`);
   }
 }
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) { console.log('see the header of privilege/scripts/provision-cedar-policies.mjs'); return; }
-  if (args.list) { if (args.apply) throw new Refusal('--list is read-only; do not combine it with --apply'); await runList(args); return; }
+
+  if (args.list) {
+    if (args.apply) throw new Refusal('--list is read-only; do not combine it with --apply');
+    const door = args.door || DEFAULT_DOOR;
+    if (!DOOR_OK.test(door)) throw new Refusal(`--door "${door}" must be lowercase letters, digits and - (naming convention section 1)`);
+    const tenant = resolveTenant(args);
+    needTenant(tenant, '--list');
+    consoleUrl();
+    await ensureTlsOff();
+    await runList(args, tenant);
+    return;
+  }
+
   const plan = buildPlan(args);
   if (args.apply && plan.state === 'Active' && args.confirm !== plan.name) {
     throw new Refusal(`--state Active enforces ${plan.name} on door ${plan.door} for every caller. Re-run with --confirm ${plan.name} to say you mean it (or leave --state off for Candidate, which is not enforced).`);
+  }
+  if (args.apply) {
+    needTenant(resolveTenant(args), '--apply');
+    consoleUrl();
+    await ensureTlsOff(); // before the first line is printed: the re-exec'd child prints everything
   }
   say(`policy: ${plan.name} | door: ${plan.door} | state: ${plan.state} | ${args.apply ? 'APPLY' : 'DRY RUN (no --apply): no network call is made'}`);
   say(plan.state === 'Candidate' ? 'Candidate = stored and validated, NOT ENFORCED (the call still goes through).' : 'Active = ENFORCED for every caller of the door once the gateway picks it up.');
   if (plan.shape === 'block' && plan.state === 'Active') say(`WARNING: block refuses ${plan.tool} for EVERY caller of ${plan.door}, including other labs that share it.`);
   say('Cedar:');
   say(plan.cedar);
+  say(`UNVERIFIED: context.app == "${plan.door}" is what the naming convention says the gateway sets for a door named ${plan.door}; it was never measured for this door. The measured policies used context.app == "pftoken" on the old tenant. If it does not match, this policy never fires and the door fails OPEN. A door call that should be refused is the only check.`);
+  say(`GRANT: the door's grant must permit each of the four tools (${Object.keys(TOOLS).join(', ')}), or a refusal would come from the grant, not this policy. UNVERIFIED that the grant permits ClusterHealthTool.`);
+  say(`one gate kind per tool: --apply reads the door's policies back and refuses (exit 2) to put a second kind on ${plan.tool}; this dry run cannot check. If ${plan.name} already exists as Active, --apply refuses to lower it to Candidate unless you add --confirm-downgrade.`);
   say(`request: POST /api/${plan.tenant}/v1/aipolicys (or PUT /api/${plan.tenant}/v1/aipolicys/default/${plan.name} when the name exists; a dry run cannot look)`);
   say(JSON.stringify(plan.body, null, 2));
-  say(`The hold policy is not made here: see create-hitl-banking-door.py (name ${plan.door}-hold).`);
+  say('The hold policy is not made here. create-hitl-banking-door.py creates lab-banking-hitl-hold for the HITL banking door only; for any other door the hold is a console step.');
   if (!args.apply) return;
   await runApply(plan, args);
 }
 
 main().catch((e) => {
-  if (e instanceof Refusal) fail(1, `refused: ${e.message}`);
+  if (e instanceof Refusal) fail(e.code, `refused: ${e.message}`);
   fail(4, `console error: ${e.message}`);
 });

@@ -1,8 +1,16 @@
 // Test-only preload for provision-cedar-policies.mjs: replaces global fetch with an in-process fake of the local
 // console's aipolicys routes. Nothing here opens a socket. Every request is logged to stderr as "FAKE <method> <path> <has-api-key>".
 // FAKE_BEHAVIOR: ok (default) | invalid (Validation Invalid) | never-valid (stays Pending) | echo-secret (a 500 whose body echoes the api secret)
-// FAKE_EXISTING: JSON of a policy the fake console already holds.
+// FAKE_EXISTING: JSON of a policy (or an array of policies) the fake console already holds.
+// FAKE_STATE: when set (an empty string counts), every read-back reports this State instead of the stored one.
+// FAKE_TIME_SCALE: N makes setTimeout wait 1/N as long and Date.now run N times faster, so a 10 s poll ceiling takes 0.05 s.
 const behavior = process.env.FAKE_BEHAVIOR || 'ok';
+const scale = Number(process.env.FAKE_TIME_SCALE || 1);
+if (scale !== 1) {
+  const realTimeout = globalThis.setTimeout; const realNow = Date.now; const t0 = realNow();
+  globalThis.setTimeout = (fn, ms, ...a) => realTimeout(fn, ms / scale, ...a);
+  Date.now = () => t0 + (realNow() - t0) * scale;
+}
 const store = new Map();
 let reads = 0;
 globalThis.fetch = async (url, init = {}) => {
@@ -18,6 +26,7 @@ globalThis.fetch = async (url, init = {}) => {
     reads++;
     const rows = [...store.values()].map((p) => ({
       ...p,
+      ...('FAKE_STATE' in process.env ? { State: process.env.FAKE_STATE } : {}),
       Status: { Validation: behavior === 'invalid' ? 'Invalid' : behavior === 'never-valid' ? 'Pending' : 'Valid', PolicyCount: 1, Stages: { Elems: ['mcp:pre_guard'] }, Error: behavior === 'invalid' ? 'bad cedar' : '' },
     }));
     return reply(200, { AIPolicys: rows });
@@ -26,4 +35,4 @@ globalThis.fetch = async (url, init = {}) => {
   store.set(body.ObjectMeta.Name, body);
   return reply(200, body);
 };
-if (process.env.FAKE_EXISTING) store.set(JSON.parse(process.env.FAKE_EXISTING).ObjectMeta.Name, JSON.parse(process.env.FAKE_EXISTING));
+if (process.env.FAKE_EXISTING) for (const p of [].concat(JSON.parse(process.env.FAKE_EXISTING))) store.set(p.ObjectMeta.Name, p);
