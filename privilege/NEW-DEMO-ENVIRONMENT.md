@@ -14,6 +14,8 @@ Companion pieces: skill `.claude/skills/privilege-new-demo-environment/SKILL.md`
 | **Getting Privilege enabled in a brand-new PingOne environment** | **Not documented anywhere in this repository, and not done by us.** Our tenant ("AI Agent") already existed. Ask Ping or your Privilege contact first. Everything below assumes the new environment already has Privilege and a console you can sign in to |
 | Running with no sidecars and no OpenSearch | Not run. The chart switches exist and were rendered, but no fresh install without them was started |
 
+The hosted shared demo's layout (the VM, its ports, the four hops) and a short list of what a colleague needs for a private copy are in [SE1 shared demo, build your own](SE1-Privilege-Shared-Demo.md#build-your-own-demo-enablement-variant). That list assumes the environment already has Privilege, which is the gap in the table above.
+
 ## Choices to make first
 
 | Choice | Our environment | Yours |
