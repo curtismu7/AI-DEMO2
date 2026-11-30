@@ -57,7 +57,7 @@ Console, Gateways, Add New, the **AI GW** tab (not the VM wizard: its env file c
 | OIDC Auth / Token / User URL | from step 2 |
 | User ID Claim | leave blank |
 
-**The Host IP is the one that bites.** The form pre-fills it (ours showed `ai-demo.ping-devops.com`). A node enrolled with the wrong value still runs and joins the mesh, but it gets **no row on the Gateways page**, and a node cannot be edited, only re-created. The page is a tree: one row per cluster ("3 nodes"), with a child row per node showing that address.
+**The Host IP is the one that bites.** Never use `127.0.0.1`, `localhost` or a name that resolves to loopback (such as `*.local.ping-devops.com`): every other node dials that address and reaches itself, which breaks the mesh and, per the owner, restarts the other nodes. The form pre-fills it (ours showed `ai-demo.ping-devops.com`). A node enrolled with the wrong value still runs and joins the mesh, but it gets **no row on the Gateways page**, and a node cannot be edited, only re-created. The page is a tree: one row per cluster ("3 nodes"), with a child row per node showing that address.
 
 Click **Get Docker Command** and keep only the `eyJ...` value after `ENV_PROXY_TOKEN=`. It is single-use and lasts about 2 hours, so do steps 3 and 4 together. Save it to an owner-only file and **strip every leading and trailing whitespace character**: two stray leading spaces made our first attempt crash-loop with `crypto/ecdsa: verification error`, and the token was not spent because the check runs before the server is contacted. Check the file is one line starting `eyJ`. Decode the payload (not the signature) and confirm `tenantName` is the new environment ID, `clusterID` is yours, `nodeType` is `PrivateAIGw`, and some minutes are left.
 

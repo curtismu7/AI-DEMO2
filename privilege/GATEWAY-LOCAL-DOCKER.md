@@ -10,6 +10,8 @@ setup runbook this condenses), [`runbooks/mcpgw-nginx.md`](runbooks/mcpgw-nginx.
 [`runbooks/renew-token.md`](runbooks/renew-token.md),
 [`PRIVILEGE-MCP.md`](PRIVILEGE-MCP.md) (why it behaves the way it does).
 
+> **Never enrol a node with a loopback Host IP (owner warning, 2026-11-29).** Every node in a mesh dials every other node at the Host IP it advertised. `127.0.0.1`, `localhost` and any name that resolves to loopback (`local.ping-devops.com`, `pingid-gw.local.ping-devops.com` and `mcpgw.local.ping-devops.com` all resolve to `127.0.0.1`) make each peer dial itself, and the peers fail with `Error connecting to <node> ... context deadline exceeded`. The warning from the owner is that this causes the other nodes to restart. Do **not** enrol a local Docker gateway into a cluster that has SE nodes (`ai-demo-cmuir`). Whether a separate, single-node cluster ID is safe is **not verified**: the SE gateways forward across clusters over the mesh, so test it away from the live tenant first.
+
 **Status before you start** (checked 2026-10-09): the local gateway is
 **stopped**, its enrollment token **expired 2026-08-20** (cluster `ai-demo-mine`,
 `PrivateProxy`), and the volumes (`ai-demo_mcpgw-ssl/-logs/-recordings`) are

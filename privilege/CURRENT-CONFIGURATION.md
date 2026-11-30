@@ -83,9 +83,7 @@ Also 2026-11-27: the local Docker gateway `pingid-mcpgw`
 to the deleted tenant `ea040334`** (its `proxy-token.env` decodes to `tenantName:
 ea040334`), so no `5bfb4e12` app routes through it and it has no console row. It was
 missed by the 2026-11-24 gateway cutover, which moved only the three SE cluster nodes.
-Re-enroll it with an AI GW token from the Gateways wizard (Cluster ID `ai-demo-cmuir`,
-Host IP `pingid-gw.local.ping-devops.com`) if a locally-hosted backend door is ever
-needed again.
+The container was stopped on 2026-11-29 and has no restart policy. **Do not** re-enroll it into `ai-demo-cmuir` with Host IP `pingid-gw.local.ping-devops.com`: that name resolves to `127.0.0.1`, so every SE node would dial itself (see the warning in [GATEWAY-LOCAL-DOCKER.md](GATEWAY-LOCAL-DOCKER.md)). If a locally-hosted backend door is ever needed, reach it from a reachable node instead, or test a separate cluster ID away from the live tenant first.
 
 ## Rules that still bite
 
