@@ -6,7 +6,7 @@
 //              CountTool is the served control: it carries no gate, so an allowed call proves the door itself is fine
 //     scope    refuse SearchIndexTool unless the token's scopes contain --scope    (PF-TOKEN-EXCHANGE-PASS-AGENT-TOKEN.md part I, measured 2026-10-27)
 //     block    refuse ClusterHealthTool for every caller of the door               (the console builder's "Refuse the request" text; reply wording NOT captured)
-//   --tool overrides the default, but --apply refuses (exit 2) to put a second gate KIND on a tool that already has one on the same door
+//   --tool overrides the default, but a gate on CountTool (the control) is refused (exit 2) unless you add --allow-control-tool, and --apply refuses (exit 2) to put a second gate KIND on a tool that already has one on the same door
 //   (it reads the existing policies back to check; a dry run cannot look). Same kind again is an update.
 //   The door's GRANT must permit each of the four tools (CountTool, ListIndexTool, SearchIndexTool, ClusterHealthTool), or a refusal would come from
 //   the grant, not the policy. UNVERIFIED that the grant permits ClusterHealthTool: check it before trusting a block refusal.
@@ -51,7 +51,7 @@
 //   Optional: --tenant <uuid> (or PRIV_TENANT), --poll-ceiling <sec>, --poll-interval <sec>; console URL from PROCYON_URL
 //   (default https://local.procyon.ai:8643; only local.procyon.ai, localhost and 127.0.0.1 are accepted because TLS verification is switched off for it).
 //   Exit: 0 ok | 1 refused or bad flags | 2 the controller says the policy is Invalid, or a bad --poll-* value, no tenant, or a second gate kind on a tool
-//         (the message says which) | 3 poll ceiling reached or State never matched | 4 console error.
+//         or a gate on CountTool without --allow-control-tool (the message says which) | 3 poll ceiling reached or State never matched (the write already happened) | 4 console error or the TLS re-exec child killed by a signal.
 // Names follow privilege/NAMING-CONVENTION.md section 1: <door>-<what>-<tool word>, what = scope|actsub|block, tool word = count|list|search|health.
 
 import crypto from 'node:crypto';
@@ -68,7 +68,7 @@ const LOCAL_HOSTS = ['local.procyon.ai', 'localhost', '127.0.0.1'];
 const SAFE = /^[A-Za-z0-9._:/@-]+$/;
 const DOOR_OK = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const VALUE_FLAGS = ['door', 'shape', 'tool', 'scope', 'agent', 'state', 'tenant', 'confirm', 'poll-ceiling', 'poll-interval'];
-const BOOL_FLAGS = ['apply', 'list', 'help', 'confirm-downgrade'];
+const BOOL_FLAGS = ['apply', 'list', 'help', 'confirm-downgrade', 'allow-control-tool'];
 const RANK = { Candidate: 1, Active: 2 }; // enforcement level; "" reads as Candidate; anything else (Disabled ...) is 0
 const STABLE_READS = 3; // identical wrong-State reads in a row before the poll gives up early
 const POLL = { ceiling: [10, 900, 300], interval: [1, 60, 10] }; // [min, max, default] seconds
@@ -145,6 +145,9 @@ function buildPlan(args) {
   const door = args.door || DEFAULT_DOOR;
   if (!DOOR_OK.test(door)) throw new Refusal(`--door "${door}" must be lowercase letters, digits and - (naming convention section 1)`);
   const tool = resolveTool(args.tool || DEFAULT_TOOL[shape]);
+  if (tool === 'CountTool' && !args['allow-control-tool']) {
+    throw new Refusal(`CountTool is the door's ungated control (an allowed CountTool call proves the door itself is fine), so a ${shape} gate on it would remove the control. Nothing was changed. Use another tool (default ${DEFAULT_TOOL[shape]}), or add --allow-control-tool if you mean to gate it.`, 2);
+  }
   const need = { scope: ['scope'], actsub: ['agent'], block: [] }[shape];
   for (const f of ['scope', 'agent']) {
     if (need.includes(f) && !args[f]) throw new Refusal(`--${f} is required for --shape ${shape}`);
@@ -214,8 +217,9 @@ function makeApi(tenant) {
 
 const listPolicies = async (api) => ((await api('GET', 'aipolicys')).AIPolicys || []);
 const summary = (p) => {
+  if (!p) return 'policy not found in the read-back';
   const st = p?.Status || {};
-  return `State: ${shownState(p?.State)} | Validation: ${st.Validation} | PolicyCount: ${st.PolicyCount} | Stages: ${(st.Stages?.Elems || []).join(', ')}${st.Error ? ` | Error: ${st.Error}` : ''}`;
+  return `State: ${shownState(p.State)} | Validation: ${st.Validation} | PolicyCount: ${st.PolicyCount} | Stages: ${(st.Stages?.Elems || []).join(', ')}${st.Error ? ` | Error: ${st.Error}` : ''}`;
 };
 
 // The local console serves a self-signed cert. Re-exec once with TLS verification off for this process only (the host was checked before).
@@ -224,7 +228,9 @@ async function ensureTlsOff() {
   if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0') return;
   const { spawnSync } = await import('node:child_process');
   const r = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], { env: { ...process.env, NODE_TLS_REJECT_UNAUTHORIZED: '0' }, stdio: 'inherit' });
-  process.exit(r.status ?? 1);
+  if (r.error) fail(4, `console error: could not start the TLS re-exec child: ${r.error.message}; nothing was written`);
+  if (r.status === null) fail(4, `console error: the TLS re-exec child was killed by signal ${r.signal || '(unknown)'}; nothing was written by this process (the child may have written before it died: run --list to check)`);
+  process.exit(r.status);
 }
 
 async function runList(args, tenant) {
@@ -256,7 +262,9 @@ async function runApply(plan, args) {
     throw new Refusal(`${plan.name} is already ${existing.State} on door ${plan.door}; writing State ${plan.state} would turn enforcement OFF and the door would fail OPEN (the call goes through). Nothing was changed. Re-run with --confirm-downgrade if you mean it, or leave the policy alone.`);
   }
 
+  let wrote = true;
   if (existing && effState(existing) === plan.state && existing.Spec?.Cedar === plan.cedar) {
+    wrote = false;
     say(`unchanged: ${plan.name} already has this Cedar and State ${plan.state}; no write`);
   } else {
     if (lowers) say(`WARNING: DOWNGRADE (--confirm-downgrade given): ${plan.name} goes from ${existing.State} to ${plan.state}. Once the gateway picks it up the door stops refusing ${plan.tool} and fails OPEN (the call goes through).`);
@@ -266,6 +274,9 @@ async function runApply(plan, args) {
     say(existing ? 'updated' : 'created', plan.name);
   }
 
+  const afterWrite = wrote
+    ? `the write succeeded (the policy is stored); the controller still reads a different State; re-run with --list in a minute; do not re-apply; the read-back is the controller's view only, a door call is the only proof of enforcement.`
+    : `no write was made in this run (the policy was already identical); re-run with --list in a minute; do not re-apply; the read-back is the controller's view only, a door call is the only proof of enforcement.`;
   const interval = plan.pollInterval * 1000;
   const ceiling = plan.pollCeiling * 1000;
   const matches = (p) => p?.State === plan.state || (plan.state === 'Candidate' && !p?.State);
@@ -281,9 +292,9 @@ async function runApply(plan, args) {
     if (valid && matches(last)) break;
     wrongRun = valid && prev && (prev.State || '') === (last.State || '') ? wrongRun + 1 : valid ? 1 : 0;
     if (valid && wrongRun >= STABLE_READS) {
-      fail(3, `the controller reports State ${JSON.stringify(last.State ?? '')}, not the planned ${plan.state}, on ${STABLE_READS} reads in a row; not waiting for the ceiling. Last: ${summary(last)}`);
+      fail(3, `the controller reports State ${JSON.stringify(last.State ?? '')}, not the planned ${plan.state}, on ${STABLE_READS} reads in a row; not waiting for the ceiling. ${afterWrite} Last: ${summary(last)}`);
     }
-    if (Date.now() - t0 >= ceiling) fail(3, `poll ceiling (${ceiling / 1000} s) reached; the read-back never showed Valid and State ${plan.state}. Last: ${summary(last)}`);
+    if (Date.now() - t0 >= ceiling) fail(3, `poll ceiling (${ceiling / 1000} s) reached; the read-back never showed Valid and State ${plan.state}. ${afterWrite} Last: ${summary(last)}`);
     await new Promise((r) => setTimeout(r, interval));
   }
   say(`observed: State=${JSON.stringify(last.State ?? '')} Validation=${last.Status.Validation} (the controller's view, not the gateway's)`);

@@ -34,7 +34,7 @@ describe('provision-cedar-policies.mjs dry run (default)', () => {
         'forbid (principal, action == Action::"mcp:Invoke", resource == Tool::"SearchIndexTool")',
         'when   { context.app == "lab-pftoken-full" }',
         'unless { context has token && context.token.scopes.contains("opensearch:search") };']],
-    ['actsub', ['--tool', 'CountTool', '--agent', 'pf-route-c-test'], 'lab-pftoken-full-actsub-count',
+    ['actsub', ['--tool', 'CountTool', '--allow-control-tool', '--agent', 'pf-route-c-test'], 'lab-pftoken-full-actsub-count',
       ['@reason("CountTool requires act.sub to be pf-route-c-test")',
         'forbid (principal, action == Action::"mcp:Invoke", resource == Tool::"CountTool")',
         'when   { context.app == "lab-pftoken-full" }',
@@ -61,21 +61,21 @@ describe('provision-cedar-policies.mjs dry run (default)', () => {
   });
 
   it('uses the requested door and accepts a short tool word', () => {
-    const r = run(['--shape', 'block', '--tool', 'count', '--door', 'lab-other-door']);
+    const r = run(['--shape', 'block', '--tool', 'count', '--allow-control-tool', '--door', 'lab-other-door']);
     expect(r.code).toBe(0);
     expect(bodyOf(r.out).ObjectMeta.Name).toBe('lab-other-door-block-count');
     expect(r.out).toContain('context.app == "lab-other-door"');
   });
 
   it('never prints a credential even when one is in the environment', () => {
-    const r = run(['--shape', 'block', '--tool', 'count'], { PROCYON_API_KEY: KEY, PROCYON_API_SECRET: SECRET });
+    const r = run(['--shape', 'block', '--tool', 'count', '--allow-control-tool'], { PROCYON_API_KEY: KEY, PROCYON_API_SECRET: SECRET });
     expect(r.all).not.toContain(KEY);
     expect(r.all).not.toContain(SECRET);
     expect(r.calls).toEqual([]);
   });
 
   it('D5: says the hold is made by create-hitl-banking-door.py for the HITL banking door only, a console step elsewhere', () => {
-    const out = run(['--shape', 'block', '--tool', 'count']).out;
+    const out = run(['--shape', 'block', '--tool', 'count', '--allow-control-tool']).out;
     expect(out).toContain('create-hitl-banking-door.py');
     expect(out).toContain('for the HITL banking door only');
     expect(out).toContain('for any other door the hold is a console step');
@@ -124,17 +124,17 @@ describe('provision-cedar-policies.mjs dry run (default)', () => {
 describe('provision-cedar-policies.mjs refusals (exit 1, no call)', () => {
   it.each([
     ['no shape', []],
-    ['the hold shape', ['--shape', 'hold', '--tool', 'count']],
+    ['the hold shape', ['--shape', 'hold', '--tool', 'count', '--allow-control-tool']],
     ['a write tool', ['--shape', 'block', '--tool', 'transfer_funds']],
-    ['scope without --scope', ['--shape', 'scope', '--tool', 'count']],
-    ['actsub without --agent', ['--shape', 'actsub', '--tool', 'count']],
-    ['--agent on a scope shape', ['--shape', 'scope', '--tool', 'count', '--scope', 'a:b', '--agent', 'x']],
-    ['--scope on a block shape', ['--shape', 'block', '--tool', 'count', '--scope', 'a:b']],
-    ['a quote in the agent', ['--shape', 'actsub', '--tool', 'count', '--agent', 'x") || true //']],
-    ['a quote in the scope', ['--shape', 'scope', '--tool', 'count', '--scope', 'a"b']],
-    ['an uppercase door', ['--shape', 'block', '--tool', 'count', '--door', 'Lab_Door']],
-    ['a bad state', ['--shape', 'block', '--tool', 'count', '--state', 'Enforced']],
-    ['an unknown flag', ['--shape', 'block', '--tool', 'count', '--delete']],
+    ['scope without --scope', ['--shape', 'scope', '--tool', 'count', '--allow-control-tool']],
+    ['actsub without --agent', ['--shape', 'actsub', '--tool', 'count', '--allow-control-tool']],
+    ['--agent on a scope shape', ['--shape', 'scope', '--tool', 'count', '--allow-control-tool', '--scope', 'a:b', '--agent', 'x']],
+    ['--scope on a block shape', ['--shape', 'block', '--tool', 'count', '--allow-control-tool', '--scope', 'a:b']],
+    ['a quote in the agent', ['--shape', 'actsub', '--tool', 'count', '--allow-control-tool', '--agent', 'x") || true //']],
+    ['a quote in the scope', ['--shape', 'scope', '--tool', 'count', '--allow-control-tool', '--scope', 'a"b']],
+    ['an uppercase door', ['--shape', 'block', '--tool', 'count', '--allow-control-tool', '--door', 'Lab_Door']],
+    ['a bad state', ['--shape', 'block', '--tool', 'count', '--allow-control-tool', '--state', 'Enforced']],
+    ['an unknown flag', ['--shape', 'block', '--tool', 'count', '--allow-control-tool', '--delete']],
     ['a flag with no value', ['--shape', 'block', '--tool']],
     ['--list with --apply', ['--list', '--apply']],
   ])('refuses %s', (_label, args) => {
@@ -155,7 +155,7 @@ describe('provision-cedar-policies.mjs refusals (exit 1, no call)', () => {
   });
 
   it('refuses a console URL that is not the local console', () => {
-    const r = run(['--shape', 'block', '--tool', 'count', '--apply', '--tenant', TENANT], { PROCYON_URL: 'https://example.com' });
+    const r = run(['--shape', 'block', '--tool', 'count', '--allow-control-tool', '--apply', '--tenant', TENANT], { PROCYON_URL: 'https://example.com' });
     expect(r.code).toBe(1);
     expect(r.err).toContain('not the local console');
     expect(r.calls).toEqual([]);
@@ -167,8 +167,8 @@ describe('provision-cedar-policies.mjs refusals (exit 1, no call)', () => {
 });
 
 describe('provision-cedar-policies.mjs --apply against the in-process fake console', () => {
-  const base = ['--shape', 'actsub', '--tool', 'count', '--agent', 'pf-route-c-test', '--apply', ...FAST];
-  const dryBody = (extra = []) => bodyOf(run(['--shape', 'actsub', '--tool', 'count', '--agent', 'pf-route-c-test', ...extra]).out);
+  const base = ['--shape', 'actsub', '--tool', 'count', '--allow-control-tool', '--agent', 'pf-route-c-test', '--apply', ...FAST];
+  const dryBody = (extra = []) => bodyOf(run(['--shape', 'actsub', '--tool', 'count', '--allow-control-tool', '--agent', 'pf-route-c-test', ...extra]).out);
 
   it('creates as Candidate, reads back, and says Candidate is not enforced', () => {
     const r = run(base, { PROCYON_API_KEY: KEY, PROCYON_API_SECRET: SECRET });
@@ -246,8 +246,8 @@ describe('provision-cedar-policies.mjs --list', () => {
 // ---- the independent reviewer's findings (D1 to D9) ----
 
 describe('D1: --apply never silently turns enforcement off', () => {
-  const base = ['--shape', 'actsub', '--tool', 'count', '--agent', 'pf-route-c-test', '--apply', ...FAST];
-  const same = bodyOf(run(['--shape', 'actsub', '--tool', 'count', '--agent', 'pf-route-c-test', '--tenant', TENANT]).out);
+  const base = ['--shape', 'actsub', '--tool', 'count', '--allow-control-tool', '--agent', 'pf-route-c-test', '--apply', ...FAST];
+  const same = bodyOf(run(['--shape', 'actsub', '--tool', 'count', '--allow-control-tool', '--agent', 'pf-route-c-test', '--tenant', TENANT]).out);
   const active = JSON.stringify({ ...same, State: 'Active' });
   const writes = (r) => r.calls.filter((c) => /FAKE (POST|PUT|DELETE|PATCH) /.test(c));
 
@@ -461,5 +461,79 @@ describe('D9: one gate kind per tool per door (exit 2 when the other kind alread
 
   it('the dry run says it cannot check and that --apply will', () => {
     expect(run(['--shape', 'block']).out).toContain('one gate kind per tool');
+  });
+});
+
+describe('review nits P1-P4', () => {
+  const applyBlock = ['--shape', 'block', '--apply', ...FAST];
+  const planned = ['--state', 'Active', '--confirm', 'lab-pftoken-full-block-health'];
+
+  describe('P1: an early stop after a write says the write already happened', () => {
+    it('after a PUT/POST of Active the controller still reads another State: exit 3, says the write succeeded, re-run --list, do not re-apply', () => {
+      const r = run([...applyBlock, ...planned], { FAKE_STATE: '' });
+      expect(r.code).toBe(3);
+      expect(r.calls.some((c) => /FAKE POST /.test(c))).toBe(true);
+      expect(r.err).toContain('the write succeeded');
+      expect(r.err).toContain('re-run with --list in a minute');
+      expect(r.err).toContain('do not re-apply');
+      expect(r.err).toContain('a door call is the only proof of enforcement');
+    });
+
+    it('when nothing was written (identical policy already there) it does not claim a write happened', () => {
+      const same = bodyOf(run(['--shape', 'block', '--tenant', TENANT]).out);
+      const r = run(applyBlock, { FAKE_STATE: 'Disabled', FAKE_STATE_FROM_READ: '2', FAKE_EXISTING: JSON.stringify(same) });
+      expect(r.code).toBe(3);
+      expect(r.calls.some((c) => /FAKE (POST|PUT) /.test(c))).toBe(false);
+      expect(r.err).not.toContain('the write succeeded');
+      expect(r.err).toContain('no write was made in this run');
+      expect(r.err).toContain('a door call is the only proof of enforcement');
+    });
+  });
+
+  describe('P2: a policy missing from the read-back is named, not printed as undefined', () => {
+    it('prints "policy not found in the read-back" and never "Validation: undefined"', () => {
+      const r = run(applyBlock, { FAKE_BEHAVIOR: 'hide' });
+      expect(r.code).toBe(3);
+      expect(r.all).toContain('policy not found in the read-back');
+      expect(r.all).not.toContain('undefined');
+      expect(r.all).not.toContain('State: (empty) | Validation');
+    });
+  });
+
+  describe('P3: a TLS re-exec child killed by a signal is reported', () => {
+    it('exit 4 and the signal name, not a silent exit 1', () => {
+      const r = run(applyBlock, { FAKE_BEHAVIOR: 'kill-child' }, { tls: false });
+      expect(r.code).toBe(4);
+      expect(r.err).toContain('SIGKILL');
+      expect(r.err).toContain('nothing was written');
+    });
+  });
+
+  describe('P4: CountTool is the ungated control', () => {
+    it.each([
+      ['scope', ['--scope', 'a:b']],
+      ['actsub', ['--agent', 'x']],
+      ['block', []],
+    ])('%s: --tool count (or CountTool) is refused with exit 2 and no call, and says why', (shape, extra) => {
+      for (const t of ['count', 'CountTool']) {
+        const r = run(['--shape', shape, '--tool', t, ...extra]);
+        expect(r.code).toBe(2);
+        expect(r.err).toContain('refused:');
+        expect(r.err).toContain('control');
+        expect(r.err).toContain('--allow-control-tool');
+        expect(r.calls).toEqual([]);
+      }
+    });
+
+    it('--allow-control-tool lets it through (dry run and apply)', () => {
+      const dry = run(['--shape', 'block', '--tool', 'count', '--allow-control-tool']);
+      expect(dry.code).toBe(0);
+      expect(bodyOf(dry.out).ObjectMeta.Name).toBe('lab-pftoken-full-block-count');
+      expect(run(['--shape', 'block', '--tool', 'count', '--allow-control-tool', '--apply', ...FAST]).code).toBe(0);
+    });
+
+    it('the other three tools never need the flag', () => {
+      for (const t of ['list', 'search', 'health']) expect(run(['--shape', 'block', '--tool', t]).code).toBe(0);
+    });
   });
 });
