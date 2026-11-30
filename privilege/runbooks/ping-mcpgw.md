@@ -52,8 +52,10 @@ docker compose --profile mcpgw stop ping-mcpgw
 
 ### 1. Register the gateway in PingOne Privilege
 
+> **Never enrol a node with a loopback Host IP (owner warning, 2026-11-29).** Every node in a mesh dials every other node at the Host IP it advertised. `127.0.0.1`, `localhost` and any name that resolves to loopback (`local.ping-devops.com`, `pingid-gw.local.ping-devops.com` and `mcpgw.local.ping-devops.com` all resolve to `127.0.0.1`) make each peer dial itself, and the peers fail with `Error connecting to <node> ... context deadline exceeded`. The warning from the owner is that this causes the other nodes to restart. Do **not** enrol a local Docker gateway into a cluster that has SE nodes (`ai-demo-cmuir`). Whether a separate, single-node cluster ID is safe is **not verified**: the SE gateways forward across clusters over the mesh, so test it away from the live tenant first.
+
 1. PingOne Privilege console → **Cloud > Gateways** → **Add New > Add via Docker**.
-2. Enter **Proxy Cluster Name** (e.g. `ai-demo-se`) and **FQDN / Host IP**: `local.ping-devops.com`.
+2. Enter **Proxy Cluster Name** (e.g. `ai-demo-se`) and **FQDN / Host IP**: see the warning above: `local.ping-devops.com` resolves to loopback, so use it only for a node that no other node must reach.
 3. The wizard shows a `docker run` command containing `ENV_PROXY_TOKEN=eyJ...`.
 4. Extract the token value and save it:
    ```sh
