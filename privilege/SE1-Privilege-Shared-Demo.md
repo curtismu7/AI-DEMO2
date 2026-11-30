@@ -110,16 +110,16 @@ One Linux VM in a public subnet carries everything the demo needs on the server 
 |---|---|---|
 | AI Gateway | 8623 | The Privilege AI gateway, run in Docker. The one door every hop below passes through. On our own gateways 8623 is the MCP and OAuth listener ([local Docker notes](GATEWAY-LOCAL-DOCKER.md)) |
 | Node sensor | - | The workload sensor for the box itself ([Kubernetes sensor guide](SENSOR-KUBERNETES-GUIDE.md) is the nearest doc we own) |
-| ollama | - | Local model runtime, so the demo has a model with no cloud account |
-| Main agent | 3001 | The user-facing agent. The only agent port exposed to the outside |
-| Worker agent | 4001 | A second agent the main agent calls (agent-to-agent) |
+| ollama | - | Local model runtime (our reading: gives the demo a model with no cloud account) |
+| Main agent | 3001 | The user-facing agent. Our reading: the only agent port exposed to the outside |
+| Worker agent | 4001 | Our reading: a second agent the main agent calls (agent-to-agent) |
 | MCP demo server | 4002, path `/mcp` | The tool server the agents call |
 
 Inbound ports opened on the VM's security group, per the deck: **8623** (gateway), **8680** (labelled "Controller" in the deck) and **3001** (the hosted main agent). The worker agent and the MCP demo server are not in that list, so our reading is that they are reached from inside the VM or through the gateway. **Open question:** the deck labels 8680 "Controller", which could be read as the Endpoint Controller. Our own notes list 8680 as a gateway mesh and proxy port ([Ping configuration reference](PingOne-Privilege-MCP-Gateway-Configuration.md)). We have not established that the two are the same thing, so do not tell a customer which component answers on 8680 until you have asked the Demo Engineering owners.
 
 ### The two personas and their endpoint pieces
 
-The deck uses the same two personas as the setup steps above (`AgentEndUser` and `AgentAdmin`). Each persona's machine (Mac, Windows or Linux) carries five pieces: a coding agent, an LLM client, an MCP client, the **Endpoint Controller** (the workstation component of Personal Agents, see the act below) and the **browser extension**. The Privilege Agent from step 6 is the device-bound identity; the Endpoint Controller and the extension are separate pieces that report what the machine is running.
+The deck uses the same two personas as the setup steps above (`AgentEndUser` and `AgentAdmin`). Each persona's machine (Mac, Windows or Linux) carries five pieces: a coding agent, an LLM client, an MCP client, the **Endpoint Controller** (the workstation component of Personal Agents, see the act below) and the **browser extension**. The Privilege Agent from step 6 is not on the deck's list of persona pieces. How it sits next to the Controller on the same machine is not stated and is **UNVERIFIED**.
 
 ### The PingOne environment shape
 
@@ -129,7 +129,7 @@ The deck uses the same two personas as the setup steps above (`AgentEndUser` and
 
 ### The four hops
 
-All four go through the gateway, and the agents hold **no provider keys**: the gateway injects the real credential on the way out ([LLM routing and virtual keys](GATEWAY-LLM-ROUTING-AND-VIRTUAL-KEYS.md) is how we show this on our tenant).
+The deck says the agents hold **no provider keys** because the gateway injects the real credential on the way out, so the two model hops (2 and 3) pass the gateway. Whether hops 1 and 4 also do is our reading, not the deck's ([LLM routing and virtual keys](GATEWAY-LLM-ROUTING-AND-VIRTUAL-KEYS.md) is how we show this on our tenant).
 
 ```text
  persona machine ----> main agent (3001, hosted)
@@ -138,17 +138,17 @@ All four go through the gateway, and the agents hold **no provider keys**: the g
                            |  4. agent-to-tools   --> MCP demo (4002/mcp)
                       worker agent
                            |  3. worker-to-model  --> model
-                (every arrow passes the AI Gateway on 8623)
+                (our reading: every arrow passes the AI Gateway on 8623)
 ```
 
 | Hop | What to show | Where we already document it |
 |---|---|---|
-| 1. agent to agent | The main agent calls the worker; the gateway authenticates and logs the call | [A2A through the gateway](GATEWAY-AGENT-TO-AGENT-A2A.md) |
+| 1. agent to agent | The main agent calls the worker. On our own gateway the call is authenticated and logged | [A2A through the gateway](GATEWAY-AGENT-TO-AGENT-A2A.md) |
 | 2. main agent to model | A model call with a virtual key; no provider key in the agent | [LLM routing and virtual keys](GATEWAY-LLM-ROUTING-AND-VIRTUAL-KEYS.md) |
 | 3. worker agent to model | The same, from the worker (our reading: with its own key and policy) | same |
 | 4. agent to tools | A tool call to the MCP demo; the policy decides which tools are listed | [Connecting an MCP client](GATEWAY-CONNECTING-AN-MCP-CLIENT.md) |
 
-Which of the four hops the deck routes through the gateway's agent-to-agent feature and which go direct is **UNVERIFIED**; the diagram is our reading of the deck's list.
+Which hops use the gateway's agent-to-agent feature and which go direct is **UNVERIFIED**; the diagram is our reading of the deck's list of four.
 
 ## Build your own demo (enablement variant)
 
@@ -159,10 +159,10 @@ A colleague who wants a private copy of this layout instead of the shared one ne
 - **Their own PingOne environment** with PingOne Privilege.
 - **Docker** (the deck names Docker Desktop; any Docker runtime that runs the gateway image should do, which we have not tested).
 - **ollama**, with a small model pulled.
-- **Their own gateway node**, enrolled to their environment and published under a hostname they control (`<gateway-host>`). Enrolling is in [New demo environment](NEW-DEMO-ENVIRONMENT.md), step 3, including the Host IP trap.
+- **Their own gateway node**, enrolled to their environment and published under a hostname they control (`<gateway-host>`). Enrolling is in [New demo environment](NEW-DEMO-ENVIRONMENT.md), step 3, including the Host IP trap. That doc is written for a Kubernetes chart install; a gateway run in plain Docker on a VM uses the console's Docker command instead, which we have not tested.
 - **Postman** (or another MCP client) to call the MCP demo through the gateway ([Connecting an MCP client](GATEWAY-CONNECTING-AN-MCP-CLIENT.md)).
 
-**Enabling Privilege in a brand-new PingOne environment is not documented here, and we have not done it.** [New demo environment](NEW-DEMO-ENVIRONMENT.md) states the same gap ("Getting Privilege enabled in a brand-new PingOne environment: not documented anywhere in this repository"). Ask Ping or your Privilege contact first; everything above assumes the environment already has Privilege and a console you can sign in to.
+**Enabling Privilege in a brand-new PingOne environment is not documented here, and we have not done it.** [New demo environment](NEW-DEMO-ENVIRONMENT.md) states the same gap (its status table marks this row "Not documented anywhere in this repository, and not done by us"). Ask Ping or your Privilege contact first; everything above assumes the environment already has Privilege and a console you can sign in to.
 
 ## Act: Personal Agents (Endpoint Controller needed)
 
@@ -175,14 +175,14 @@ A colleague who wants a private copy of this layout instead of the shared one ne
 1. **Zero-touch onboarding.** Ping claims a device-management tool (Jamf or Intune) can hand the Mac a one-time onboarding link and the Controller registers itself at startup, with nobody clicking through. Contrast with step 5 above, where a person opens a per-persona onboarding link by hand.
 2. **Discovery.** Ping claims six sensors, each answering a different question:
    - network behaviour: which AI service a connection belongs to
-   - local model runtimes: what is listening, and which process owns it, without using the network
+   - local model runtimes: what is listening and which process owns it, found on the machine itself
    - endpoint inventory: installed AI apps, IDE extensions, processes, and whether a provider key is present
    - MCP servers: configuration files, local runtime probes and localhost MCP responses, correlated
    - browser activity: AI sites used, API calls, embedded AI extensions and consent grants
    - Kubernetes workloads: a per-node sensor ties a process to its pod
    - Platform and browser coverage claimed: macOS, Windows, Linux; Chrome, Edge, Firefox, Safari. The Mac walk-through only proves macOS.
 3. **Artifact scanning.** Ping claims the scan reads agent skills, plugins, instruction files and hooks, not only running processes. Show one of each if the Mac has them.
-4. **Audit, then enforce.** Ping claims enforcement is opt-in, begins in audit mode, and can be scoped to a group of machines. Modes: off, audit, enforce. Actions: warn, allow, monitor, deny. Show a finding in audit mode first and say what would have been denied; only then switch a scoped group to enforce. Claimed enforcement surfaces: Windows (process creation and network filtering), macOS (policy through a system network extension), browsers (requests to denied AI destinations, including AI embedded in a workspace), Kubernetes (terminating unauthorized processes in named namespaces). On a Mac, only the macOS and browser surfaces are in play.
+4. **Audit, then enforce.** Ping claims enforcement is opt-in, begins in audit mode, and can be scoped to a group of machines. Modes: off, audit, enforce. Actions: warn, allow, monitor, deny. Show a finding in audit mode first and say what would have been denied; only then switch a scoped group to enforce. Claimed enforcement surfaces: Windows (blocking process start and filtering traffic), macOS (policy through a system network extension), browsers (requests to denied AI destinations, including AI embedded in a workspace), Kubernetes (ending disallowed processes, only in namespaces you name). On a Mac, only the macOS and browser surfaces are in play.
 
 **What this act does not prove.** It does not show our tenant enforcing anything. It does not confirm the counts or signature numbers in the deck (we do not quote them). How the Controller relates to the Privilege Agent on the same Mac is unknown to us; check before installing both on a snapshot you care about.
 
