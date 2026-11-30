@@ -148,6 +148,8 @@ substring matching (the policy uses `contains`).
 (`--agent`, `--app`, `--tool`; dry run unless `--apply`; Candidate unless `--state Active`). Run live on
 2026-11-16 as Candidate: created, Valid, stage `mcp:pre_guard`; the probe was deleted afterwards.
 
+For the cedar-in-privilege lab's Real mode, `privilege/scripts/provision-cedar-policies.mjs` makes this policy (and the scope and block shapes) with convention names; see `PRIVILEGE-CEDAR-REAL-MODE-POLICIES.md`.
+
 `RequiredClaims` (identity or grant rule) still does the same job earlier in the chain, and is the one
 **verified end to end** for `act.sub`. Use Cedar when the claim decision belongs with a specific tool
 policy; use `RequiredClaims` to gate the caller before any tool is chosen.

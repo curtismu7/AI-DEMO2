@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// NOTE 2026-11-29: for the cedar-in-privilege lab use provision-cedar-policies.mjs (convention names, scope/actsub/block, --list, polling).
+// This file stays as the 2026-11-16 measured reference; its default policy name act-sub-<app>-<tool> predates NAMING-CONVENTION.md.
 // Create (or update) a Cedar AI policy that lets only one agent call one MCP tool, by matching the
 // token's nested `act.sub` claim: context.token.claims["act.sub"].
 //

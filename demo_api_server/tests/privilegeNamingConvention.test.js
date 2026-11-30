@@ -12,6 +12,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const DOC = read('privilege/NAMING-CONVENTION.md');
 const TAG_SCRIPT = read('privilege/scripts/apply-tag-schema.mjs');
 const RENAME_SCRIPT = read('privilege/scripts/cleanup-rename-apps.mjs');
+const CEDAR_SCRIPT = read('privilege/scripts/provision-cedar-policies.mjs');
 
 // The text from `marker` to its matching closing bracket.
 function block(src, marker) {
@@ -66,6 +67,19 @@ describe('privilege/NAMING-CONVENTION.md is a live standard', () => {
     const documented = new Set([...DOC.matchAll(/`(tag-map-[a-z0-9-]+)`/g)].map((m) => m[1]));
     expect(familyNames.filter((n) => !documented.has(n))).toEqual([]);
     expect([...documented].filter((n) => !familyNames.includes(n))).toEqual([]);
+  });
+
+  it('documents the Cedar gate words the provision script uses (scope|actsub|block and the tool words)', () => {
+    const shapes = [...CEDAR_SCRIPT.match(/const SHAPES = \[([^\]]*)\]/)[1].matchAll(/'([a-z]+)'/g)].map((m) => m[1]);
+    const tools = [...CEDAR_SCRIPT.match(/const TOOLS = \{([^}]*)\}/)[1].matchAll(/(\w+Tool):\s*'([a-z]+)'/g)].map((m) => [m[1], m[2]]);
+    expect(shapes).toEqual(['scope', 'actsub', 'block']);
+    expect(tools.length).toBe(4);
+    expect(tools).toContainEqual(['ClusterHealthTool', 'health']);
+    const defaults = [...CEDAR_SCRIPT.match(/const DEFAULT_TOOL = \{([^}]*)\}/)[1].matchAll(/(\w+):\s*'(\w+Tool)'/g)].map((m) => [m[1], m[2]]);
+    expect(defaults).toEqual([['scope', 'SearchIndexTool'], ['actsub', 'ListIndexTool'], ['block', 'ClusterHealthTool']]);
+    for (const [shape, tool] of defaults) expect(DOC).toContain(`\`${shape}\` on \`${tool}\``);
+    for (const w of shapes) expect(DOC).toMatch(new RegExp(`\\|\\s*\`${w}\`\\s*\\|`));
+    for (const [tool, word] of tools) expect(DOC).toMatch(new RegExp(`\\|\\s*\`${word}\`\\s*\\|\\s*\`${tool}\`\\s*\\|`));
   });
 
   it('keeps a dated change log', () => {

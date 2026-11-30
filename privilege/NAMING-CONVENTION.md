@@ -43,6 +43,30 @@ Examples: `lab-banking-full`, `lab-banking-limited`, `lab-banking-blocked`,
 
 **AI policies** (Cedar objects such as a human-in-the-loop hold): `<prefix>-<system>-<variant>-<what>`, with `<what>` = `hold` or `expiry`, named after the door's family, for example `lab-banking-hitl-hold`, `lab-banking-hitl-expiry`, `lab-opensearch-hitl-hold`. The Cedar rule keeps matching the **door** name in `context.app`, so renaming the policy never touches the door. The tag map does not cover AI policies (`apply-tag-schema.mjs` tags apps, keys and PAC policies), so `orphan 0` does not check them; this line is the only guard. A missing hold fails open (the call goes through), so check the held call after any change.
 
+**Cedar gate policies** (added 2026-11-29 for the cedar-in-privilege lab's Real mode): `<door>-<what>-<tool word>`, one policy per door, kind and tool, where `<door>` is the full door name with its variant (`lab-pftoken-full`).
+The grammar above only had `<door>-<what>` for `hold` and `expiry`; the trailing tool word is the extension, because two gates of one kind on one door (CountTool and ListIndexTool, both act.sub) would otherwise need the same name.
+
+| `<what>` | Cedar it holds | Made by |
+|---|---|---|
+| `hold`, `expiry` | the human-in-the-loop hold and its expiry (no tool word: one per door) | `create-hitl-banking-door.py` (hold) |
+| `scope` | refuse the tool unless `context.token.scopes` contains the scope (`PF-TOKEN-EXCHANGE-PASS-AGENT-TOKEN.md` part I) | `provision-cedar-policies.mjs --shape scope` |
+| `actsub` | refuse the tool unless `context.token.claims["act.sub"]` contains the agent (`PF-CLAIMS-IN-CEDAR-POLICIES.md`) | `provision-cedar-policies.mjs --shape actsub` |
+| `block` | refuse the tool for every caller of the door (`forbid` with no `unless`) | `provision-cedar-policies.mjs --shape block` |
+| `claim` | RESERVED for a named custom claim, the user in `sub` or a list claim such as `groups`; no script makes it yet, because how a real door reads those is not measured | nothing yet |
+
+| Tool word | Tool |
+|---|---|
+| `count` | `CountTool` |
+| `list` | `ListIndexTool` |
+| `search` | `SearchIndexTool` |
+| `health` | `ClusterHealthTool` |
+
+The four tools are the lab door's read-only ones; a fifth tool word needs a row here and in `TOOLS` in `provision-cedar-policies.mjs` (the drift test reads both).
+**One gate kind per tool per door, so a refusal is unambiguous.** The default tool per kind is `scope` on `SearchIndexTool`, `actsub` on `ListIndexTool` and `block` on `ClusterHealthTool`; `CountTool` carries no gate and is the served control. `provision-cedar-policies.mjs --apply` refuses (exit 2) to put a second kind on a tool that already has one on the same door; the same kind again is an update. "Layered" (several gates on one tool) is therefore not made by the script.
+The door's grant must permit each of the four tools, or a refusal would come from the grant, not the policy (UNVERIFIED that the grant permits `ClusterHealthTool`).
+Examples: `lab-pftoken-full-scope-search`, `lab-pftoken-full-actsub-list`, `lab-pftoken-full-block-health`. The older console-made names `pftoken-scope-search`, `pftoken-actsub-allow` and `pftoken-actsub-deny` (and the first script's default `act-sub-<app>-<tool>`) predate this rule; they are historical, not renamed here.
+The door in `context.app` stays the door's own name, so a policy only ever applies to its door. A gate's State is `Candidate` (stored, not enforced) until the owner runs the script with `--state Active`; there is no scripted delete (see `PRIVILEGE-CEDAR-REAL-MODE-POLICIES.md`).
+
 ## 2. The two-versions rule (allow-all + half-tools)
 
 Every demo/test **door trio** comes in three variants — this is the standing pattern:
@@ -147,6 +171,8 @@ Every `tag-map-*` family currently in the script (the drift test keeps this list
 `tag-map-key-idjag`, `tag-map-key-obs`, `tag-map-pol-lab-banking`, `tag-map-pol-lab-idjag`, `tag-map-pol-river`, `tag-map-pol-opensearch`,
 `tag-map-pol-aggregate`, `tag-map-pol-a2a`, `tag-map-scratch`, `tag-map-key-spiffe`, `tag-map-pol-spiffe`, `tag-map-key-hitl`, `tag-map-pol-hitl`, `tag-map-banking-hitl`, `tag-map-pol-banking-hitl`.
 
+AI policies are not tagged and match no `tag-map-*` family (`apply-tag-schema.mjs` tags apps, keys and PAC policies), so the Cedar gate names in §1 add **no** family and no regex; the drift test checks their words against `provision-cedar-policies.mjs` instead.
+
 Adding a family: edit `FAMILIES` in the script, follow the existing comment style
 ("Edit HERE when apps are added or renamed"), then re-run and require `orphan 0`.
 
@@ -201,3 +227,4 @@ names until the owner applies the overlay (`helm upgrade --reuse-values -f gatew
 | 2026-11-27 | Doors `lab-banking-hosted`, `lab-opensearch-hosted`, `lab-hostile-hosted` added (system words `banking`/`opensearch`/`hostile`, feature word `hosted` — no new family or system word needed); key-bound grants `lab-banking-hosted-key-grant`, `lab-opensearch-hosted-key-grant`, `lab-hostile-hosted-key-grant`. Tag families already match. `lab-banking-hosted` is issued to `lab-banking-full-key`, the opensearch/hostile pair to `lab-opensearch-hitl-key`. Trap recorded: a new door with no key-bound grant 403s with the same bare `Forbidden` as an expired policy | Owner asked for new hosted doors on the tenant (2026-11-27 session) |
 | 2026-11-27 | Correction: the hosted doors' names did NOT already match the tag-map regexes — `hosted` had to be added to `tag-map-banking` (apps + grant family), `tag-map-opensearch` (app), `tag-map-hostile` (app) and `tag-map-pol-hitl` (the two non-banking grants); `apply-tag-schema.mjs` then reports orphan 0 (applied for real, 109 unchanged). The first change-log line above was written before the dry run proved otherwise | Dry run found 6 orphans; rulebook requires the families be fixed in the same change |
 | 2026-11-28 | AI-policy naming rule added under §1. The HITL hold `opensearch-hitl2-hold` was missing from the tenant (held call returned 200); restored from backup, then renamed to `lab-opensearch-hitl-hold` (backup, create with identical Cedar, delete old, held call re-checked: `policy_ids: lab-opensearch-hitl-hold:1`). No door, key or tag-map change. `privilege/scripts/create-hitl-banking-door.py` clones the new name | The old name had no `lab-` prefix and matched no rule; the convention said nothing about AI policies |
+| 2026-11-29 | §1 grammar extended for AI policies: Cedar gates are `<door>-<what>-<tool word>` with `<what>` = `scope`, `actsub`, `block` (and `claim`, reserved) and tool words `count`, `list`, `search`, `health`; one gate kind per tool per door, default tools `scope` on `SearchIndexTool`, `actsub` on `ListIndexTool`, `block` on `ClusterHealthTool` (`CountTool` is the served control), so a refusal is unambiguous; "layered" is not made by the script. No door, key, family or tag-map change (AI policies are untagged). New owner-run script `privilege/scripts/provision-cedar-policies.mjs`; no delete mode, because no DELETE route for AI policies is documented | The cedar-in-privilege lab's Real mode needs scope, act.sub and block policies on `lab-pftoken-full`; the convention only knew `hold` and `expiry`, and a refusal had to have one possible cause (one gate kind per tool, so `health` was added as the block's own tool) |
