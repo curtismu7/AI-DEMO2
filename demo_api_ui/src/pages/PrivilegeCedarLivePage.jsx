@@ -216,7 +216,7 @@ function ConsoleCopy({ policy, state, label = CASES_READ, summary, cedar }) {
   return (
     <details className="pcl-policy" data-testid={`pcl-policy-${policy}`}>
       <summary>
-        <code>{policy}</code> <StatusChip tone={state === 'Active' ? 'ok' : 'neutral'}>{state}</StatusChip> {summary}
+        <code>{policy}</code> <StatusChip tone="neutral">{state}</StatusChip> {summary}
       </summary>
       <pre className="pcl-cedar" role="region" tabIndex={0} aria-label={`Cedar of ${policy}`}>{cedar}</pre>
       <p className="pu-note">Mirror of the console ({label}). The gateway runs the original.</p>
@@ -281,7 +281,7 @@ function HoldStep({ live, conn, hold, next, onRun, onConnect }) {
         </div>
       )}
 
-      <ConsoleCopy policy={HOLD_POLICY.policy} state={HOLD_POLICY.state} summary="Holds SearchIndexTool for a human unless an approval is on record." cedar={HOLD_POLICY.cedar} />
+      <ConsoleCopy policy={HOLD_POLICY.policy} state="Console copy" label={`${CASES_READ}, state then ${HOLD_POLICY.state}; this page does not read the console`} summary="Holds SearchIndexTool for a human unless an approval is on record." cedar={HOLD_POLICY.cedar} />
 
       {live ? (
         <div className="pu-actions">
@@ -391,7 +391,7 @@ function ScopeStep({ live, pf, run, next, onRun }) {
       <p className="pu-kicker">{step.kicker}</p>
       <ExpectList step={step} extra={[{ label: 'Tool', value: <code>SearchIndexTool</code> }, { label: 'Door', value: <code>pftoken</code> }]} />
       <p className="pu-note">{step.measured}</p>
-      <ConsoleCopy policy={SCOPE_POLICY.policy} state={SCOPE_POLICY.state} summary="Refuses SearchIndexTool unless the token carries opensearch:search." cedar={SCOPE_POLICY.cedar} />
+      <ConsoleCopy policy={SCOPE_POLICY.policy} state="Console copy" label={`${CASES_READ}, state then ${SCOPE_POLICY.state}; this page does not read the console`} summary="Refuses SearchIndexTool unless the token carries opensearch:search." cedar={SCOPE_POLICY.cedar} />
       <PfRunControls live={live} pf={pf} run={run} lead={next === 'run-scope'} onRun={onRun} testId="pcl-run-scope" label="Run the PingFederate check" />
       {data?.mint?.error && <MintError mint={data.mint} />}
       {gate && <ScopeResult gate={gate} cases={cases} />}
