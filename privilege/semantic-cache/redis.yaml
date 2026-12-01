@@ -1,0 +1,93 @@
+# Redis for the Privilege gateway's per-key SEMANTIC CACHE (2026-12-01). Not part of any deploy list:
+# apply by hand.   kubectl --context us -n ping-devops-cmuir apply -f privilege/semantic-cache/redis.yaml
+# What and why: privilege/SEMANTIC-CACHE-SETUP.md.
+#
+# This is NOT privilege-redis. That Redis is the token store both gateways depend on (see
+# privilege/redis-canary/redis.yaml); never point the cache at it. This one is a throwaway cache: no
+# persistence, a memory cap, least-recently-used eviction. Losing it loses cached answers only.
+#
+# The gateway's key form wants "a vector-supported Redis (Redis 8 or Redis Stack)". Redis 8 ships the
+# search module in the image (checked 2026-12-01: MODULE LIST shows search, FT.CREATE of a vector
+# index returns OK), so the official image is enough. The image's entrypoint loads those modules, but
+# this manifest starts redis-server itself (to pass the password), so it loads the search module with
+# --loadmodule. Without it the cluster showed only vectorset and FT.CREATE was an unknown command.
+#
+# The password lives in the Secret privilege-semantic-cache-redis (key: password); create it first,
+# and never paste it into a chat or a commit:
+#   kubectl --context us -n ping-devops-cmuir create secret generic privilege-semantic-cache-redis \
+#     --from-literal=password="$(openssl rand -base64 24 | tr -d '/+=')"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: privilege-semantic-cache-redis
+  labels:
+    app: privilege-semantic-cache-redis
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: privilege-semantic-cache-redis
+  template:
+    metadata:
+      labels:
+        app: privilege-semantic-cache-redis
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+      containers:
+        - name: redis
+          # redis 8.12.0, digest-pinned (repo rule for third-party images). The index covers
+          # linux/arm64, which is what the SE cluster nodes are.
+          image: redis@sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed
+          command: ["sh", "-c"]
+          args:
+            - exec redis-server --dir /data --save "" --appendonly no --loadmodule /usr/local/lib/redis/modules/redisearch.so --maxmemory 256mb --maxmemory-policy allkeys-lru --requirepass "$REDIS_PASSWORD"
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: privilege-semantic-cache-redis
+                  key: password
+          ports:
+            - containerPort: 6379
+              name: redis
+          readinessProbe:
+            tcpSocket: {port: 6379}
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: {port: 6379}
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 384Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: privilege-semantic-cache-redis
+  labels:
+    app: privilege-semantic-cache-redis
+spec:
+  selector:
+    app: privilege-semantic-cache-redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis

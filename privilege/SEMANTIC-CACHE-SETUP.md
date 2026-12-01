@@ -1,0 +1,48 @@
+# Semantic cache on the Privilege LLM gateway: what it needs and what we run (2026-12-01)
+
+**Status:** the infrastructure is deployed on the SE cluster (`us` context, namespace `ping-devops-cmuir`). The key that uses it is created by hand in the console (the Real Provider Key and the Redis URL are typed by the owner, never by an agent). Nothing here has been proven to produce a cache hit yet: see "Not verified".
+
+**Ping claim, UNVERIFIED on our tenant** for everything about how the cache behaves. What follows is what the console form showed on 2026-12-01.
+
+## What the key form asks for
+
+Agent Registry > Add Agent > step 2 "Gateway & Apps", on an `llm`-scoped key with a provider chosen, has a **Semantic cache** switch. With it on:
+
+| Field | Our value |
+|---|---|
+| Match strictness | 0.95 (the form's default; "lower values can reuse the wrong answer") |
+| Keep answers for | 1 hour (default) |
+| Share answers between users of this key | off (default: each user gets only answers to their own questions) |
+| Embedding model URL (required) | `http://embeddings.ping-devops-cmuir.svc.cluster.local:8080` |
+| Redis URL (required, stored encrypted) | `redis://:<password>@privilege-semantic-cache-redis.ping-devops-cmuir.svc.cluster.local:6379` |
+
+The form's own note: English text only; not used for tool calls, images or prompts flagged by AI Guard; each key names its own embedding model and its own vector-supported Redis (Redis 8 or Redis Stack). "Model fallback" on the same page is OpenAI endpoint only; the cache is offered for Anthropic too.
+
+## What we run
+
+- **Redis:** `privilege/semantic-cache/redis.yaml`, Deployment and Service `privilege-semantic-cache-redis`, official `redis:8.12.0` digest-pinned, no persistence, 256 MB cap with least-recently-used eviction, password in the Secret of the same name (key `password`). It loads the search module itself with `--loadmodule`: the image's entrypoint does that, but this manifest starts `redis-server` directly, and without the flag the cluster showed only `vectorset` and `FT.CREATE` was an unknown command (found 2026-12-01). It is **not** `privilege-redis`, the token store both gateways need; never point the cache at that one.
+- **Embeddings:** the existing `embeddings` Service (llama.cpp, nomic-embed-text-v1.5, OpenAI-compatible `/v1/embeddings`). It is shared with the RAG demos; the cache adds one small call per prompt.
+- Both are reachable from the gateway pod `agentless-mcpgw-pingid` (checked 2026-12-01: Redis accepts a connection; `/v1/embeddings` returns HTTP 200 and a 768-dimension vector).
+
+## Apply and check
+
+```bash
+kubectl --context us -n ping-devops-cmuir create secret generic privilege-semantic-cache-redis \
+  --from-literal=password="$(openssl rand -base64 24 | tr -d '/+=')"
+kubectl --context us -n ping-devops-cmuir apply -f privilege/semantic-cache/redis.yaml
+# vector search is on:
+kubectl --context us -n ping-devops-cmuir exec deploy/privilege-semantic-cache-redis -- sh -c \
+  'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning MODULE LIST'     # must list search
+```
+
+The password also goes in Bitwarden: item `Privilege semantic cache Redis (SE cluster)`, note: namespace `ping-devops-cmuir`, Secret `privilege-semantic-cache-redis`, key `password`.
+
+## The key
+
+`lab-semantic-cache-llm-key` (see `NAMING-CONVENTION.md` section 3): scope `llm`, provider Anthropic, custodian the demo user, semantic cache on as above, small limits (20 000 tokens a minute, 20 requests a minute, 5 USD a month). The real Anthropic key and the Redis URL are typed into the form by the owner. The virtual key it returns is shown once on the review step; it goes in the lab's `.env` (`PSC_LLM_VIRTUAL_KEY` in privilege-semantic-cache-LAB) and in Bitwarden.
+
+## Not verified
+
+- That the gateway accepts this embedding service. The form shows `http://127.0.0.1:8771` as its example; we do not know its API shape, only that ours is OpenAI-compatible. If the gateway log shows an embedding error after the first call, that is why.
+- That a similar prompt is answered from the cache at all, and how the gateway says so (the semantic-cache lab's Real panel shows the gateway's headers and never claims a hit it was not told about).
+- Cache entries are lost when the Redis pod restarts (by design).
