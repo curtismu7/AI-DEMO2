@@ -71,6 +71,15 @@ data in `demo_api_ui/src/data/privilegeFeatures.json`).
 | 28 | **Private-network discovery** | A workload connector and scanner reach agents inside your own network and cloud accounts (Bedrock, AgentCore, Lex), polling outbound through your proxy | Deck slides 35 and 45 · swagger `PrivateNetwork` | Not demonstrable on our tenant; needs a cloud account. |
 | 29 | **SaaS access management** | Just-in-time, time-bound access to GitHub, GitLab, Salesforce, Snowflake, Databricks and Google Workspace, with approval chains, a reaper that removes access on expiry, and a receipt per grant; the same model as agent access | Deck slides 35 and 51 · swagger `Sync` and `Hitl` fields | Not demonstrable on our tenant. Our earlier Slack and Mattermost approval notification test failed to dispatch on the demo tenant. |
 
+## Added for the 2026-11-23 release (row 30)
+
+Ping's release deck of 2026-11-23 groups agents into four types; the personal-agent
+type is not demonstrable on our tenant. **Ping claim, not tested.**
+
+| # | Feature | What it is | Detailed docs | How to demo — and what it proves |
+|---|---|---|---|---|
+| 30 | **Personal Agent discovery and enforcement** | **Ping claim:** finds the AI tools people run themselves (installed apps, IDE extensions, local model runtimes, MCP configurations, browser AI use, Kubernetes workloads) with six discovery sensors, scans skills, plugins, instruction files and hooks, and enforces by policy on Windows, macOS, browsers and Kubernetes. Enforcement is opt-in, starts in audit mode (modes off, audit, enforce; actions warn, allow, monitor, deny). Zero-touch onboarding through a device-management one-time link | [SE1 shared demo, Personal Agents act](../privilege/SE1-Privilege-Shared-Demo.md#act-personal-agents-endpoint-controller-needed) · [On users' personal agent design](personal-agent/On-Users-Personal-Agent-Design.md) | Not demonstrable on our tenant; needs the Endpoint Controller on a managed machine. A mock-first lab, `personal-agents-LAB`, is planned and not published. |
+
 Not indexed as features: the [load balancer / second gateway](../privilege/GATEWAY-LOAD-BALANCER.md),
 [sidecar MCP servers](../privilege/GATEWAY-SIDECAR-MCP-SERVERS.md), [K8s deploy/upgrade](../privilege/PRIVILEGE-K8S-DEPLOY-UPGRADE.md),
 and [local Docker](../privilege/GATEWAY-LOCAL-DOCKER.md) — deployment topology, not

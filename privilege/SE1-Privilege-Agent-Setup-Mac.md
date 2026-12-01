@@ -147,6 +147,10 @@ As Platform Admin in the Agent environment, for each of AgentAdmin and AgentEndU
 
 Known oddity from the source doc, unresolved: the two persona users appeared to share the same authenticator entry.
 
+## Personal Agents act on this Mac
+
+If the Mac also carries the Endpoint Controller, the Personal Agents act (discovery of installed AI apps and MCP configs, audit then enforce, zero-touch onboarding) can be shown from it. It is a Ping claim, UNVERIFIED on our tenant, and needs the Controller: see [Act: Personal Agents](SE1-Privilege-Shared-Demo.md#act-personal-agents-endpoint-controller-needed) in the shared-demo guide. Whether the Controller and the Privilege Agent coexist on one Mac is not verified.
+
 ## Skipped on purpose
 
 VM-specific steps in the source PDF do not apply here: Windows installer and UAC elevation, Key Ring key store, Windows date-and-time sync, VM shutdown and snapshot, and restarting PingOne Privilege from the Windows desktop after boot. On a Mac the agent is a normal login-time app; there is no snapshot to revert to, so re-onboarding means a fresh onboarding link.
