@@ -4,6 +4,13 @@
 
 **Ping claim, UNVERIFIED on our tenant** for everything about how the cache behaves. What follows is what the console form showed on 2026-12-01.
 
+## Live state, 2026-12-02
+
+- The key `lab-semantic-cache-llm-key` exists and the gateway accepts its virtual key. Responses carry an `x-llmgw-cache` header (seen value: `bypass`, on a failed call).
+- No call has succeeded yet: Anthropic answers `401 invalid x-api-key`, so the Real Provider Key stored on the key has to be re-entered. No cache hit has been observed.
+- The console API returns the key's Redis URL, password included, in plain text on read. Anyone with console API access can read the Redis password.
+- Limits as saved differ from the suggestion below: 2,000 tokens a minute, 20 requests a minute, 50 USD a month with a warning at 5 USD.
+
 ## What the key form asks for
 
 Agent Registry > Add Agent > step 2 "Gateway & Apps", on an `llm`-scoped key with a provider chosen, has a **Semantic cache** switch. With it on:
@@ -35,7 +42,7 @@ kubectl --context us -n ping-devops-cmuir exec deploy/privilege-semantic-cache-r
   'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning MODULE LIST'     # must list search
 ```
 
-The password also goes in Bitwarden: item `Privilege semantic cache Redis (SE cluster)`, note: namespace `ping-devops-cmuir`, Secret `privilege-semantic-cache-redis`, key `password`.
+The password also goes in Bitwarden: item `Privilege - semantic cache Redis (SE cluster)`, note: namespace `ping-devops-cmuir`, Secret `privilege-semantic-cache-redis`, key `password`.
 
 ## The key
 
