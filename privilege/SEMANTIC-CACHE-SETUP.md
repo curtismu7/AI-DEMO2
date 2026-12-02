@@ -6,8 +6,10 @@
 
 ## Live state, 2026-12-02
 
-- The key `lab-semantic-cache-llm-key` exists and the gateway accepts its virtual key. Responses carry an `x-llmgw-cache` header (seen value: `bypass`, on a failed call).
-- No call has succeeded yet: Anthropic answers `401 invalid x-api-key`, so the Real Provider Key stored on the key has to be re-entered. No cache hit has been observed.
+- The key `lab-semantic-cache-llm-key` exists and the gateway accepts its virtual key. Responses carry an `x-llmgw-cache` header.
+- Calls through the key succeed (2026-12-02, after the Real Provider Key was re-entered): two similar questions both returned 200.
+- **The cache does not work yet.** Both responses were `x-llmgw-cache: bypass`; the gateway's request record says `Cache: bypass`, `CacheReason: encoder`, and the cache Redis is empty.
+- **Why: the gateway does not speak the OpenAI embeddings API.** Strings in the gateway binary (`/procyon/bin/mcpgw`) show it uses its intent-encoder client: `GET <url>/info` and `POST <url>/embed`, both answers carrying `artifact_sha256`, vectors in `vectors`. The llama.cpp `embeddings` service has no such `/info`. The request field names are not confirmed. We run no encoder of that kind, and have not found one to deploy.
 - The console API returns the key's Redis URL, password included, in plain text on read. Anyone with console API access can read the Redis password. The console audit feed stores whole changed objects (`GATEWAY-LOGGING-WITH-ELASTICSEARCH.md`), so it, and any SIEM index fed from it, probably holds the URL too (inferred, not checked).
 - The tag apply on this date reported `orphan 0`.
 
@@ -47,10 +49,10 @@ The password also goes in Bitwarden: item `Privilege - semantic cache Redis (SE 
 
 ## The key
 
-`lab-semantic-cache-llm-key` (see `NAMING-CONVENTION.md` section 3): scope `llm`, provider Anthropic, custodian the demo user, semantic cache on as above, limits as saved on 2026-12-02: 2,000 tokens a minute, 20 requests a minute, 50 USD a month with a warning at 5 USD. The real Anthropic key and the Redis URL are typed into the form by the owner. The virtual key it returns is shown once on the review step; it goes in the lab's `.env` (`PSC_LLM_VIRTUAL_KEY` in privilege-semantic-cache-LAB) and in Bitwarden.
+`lab-semantic-cache-llm-key` (see `NAMING-CONVENTION.md` section 3): scope `llm`, provider Anthropic, custodian the demo user, semantic cache on as above, limits as saved on 2026-12-02: 2,000 tokens a minute, 20 requests a minute, 5 USD a month. The real Anthropic key and the Redis URL are typed into the form by the owner. The virtual key it returns is shown once on the review step; it goes in the lab's `.env` (`PSC_LLM_VIRTUAL_KEY` in privilege-semantic-cache-LAB) and in Bitwarden.
 
 ## Not verified
 
-- That the gateway accepts this embedding service. The form shows `http://127.0.0.1:8771` as its example; we do not know its API shape, only that ours is OpenAI-compatible. If the gateway log shows an embedding error after the first call, that is why.
-- That a similar prompt is answered from the cache at all, and how the gateway says so (the semantic-cache lab's Real panel shows the gateway's headers and never claims a hit it was not told about).
+- The exact encoder request format (see Live state). The form's example URL is `http://127.0.0.1:8771`. Our OpenAI-compatible service is **not** accepted.
+- That a similar prompt is answered from the cache at all, and what the gateway says on a hit (the semantic-cache lab's Real panel shows the gateway's headers and never claims a hit it was not told about).
 - Cache entries are lost when the Redis pod restarts (by design). So is any search index in it; whether the gateway recreates its index without being restarted is unknown.
