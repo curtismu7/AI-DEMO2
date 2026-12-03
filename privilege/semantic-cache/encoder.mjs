@@ -1,6 +1,6 @@
 // Stand-in encoder for the Privilege gateway's per-key semantic cache. NOT Ping's encoder.
-// Translates the gateway's protocol (GET /info, POST /embed {units} -> {artifact_sha256, vectors}, read
-// from the gateway binary; the unit type is a guess) to an OpenAI-style /v1/embeddings service.
+// Translates the gateway's protocol (GET /info, POST /embed {texts: [string]} -> {artifact_sha256, vectors})
+// to an OpenAI-style /v1/embeddings service. The request shape is the one the gateway sent on 2026-12-03.
 // Never logs prompt text. Why and limits: docs/superpowers/specs/2026-12-02-semantic-cache-encoder.md
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -11,7 +11,7 @@ const MODEL = 'nomic-embed-text-v1.5';
 export const ARTIFACT_SHA256 = createHash('sha256').update(`${MODEL} Q8_0 mean-pooling llama.cpp adapter-v1`).digest('hex');
 
 const MAX_BODY = 256 * 1024;
-const MAX_UNITS = 64;
+const MAX_TEXTS = 64;
 const MAX_CHARS = 8000;
 
 // Field names and types only, for diagnosing a wrong protocol guess. A key is printed only if it looks
@@ -30,13 +30,13 @@ class AdapterError extends Error {}
 
 // Why a body is refused, or null: counts and lengths for a limit, names and types for a wrong shape.
 function refusal(body) {
-  const units = body?.units;
-  if (!Array.isArray(units) || !units.length || !units.every((u) => typeof u === 'string')) {
+  const texts = body?.texts;
+  if (!Array.isArray(texts) || !texts.length || !texts.every((u) => typeof u === 'string')) {
     return `unexpected shape ${JSON.stringify(shape(body))}`;
   }
-  const longest = units.reduce((n, u) => Math.max(n, u.length), 0);
-  if (units.length > MAX_UNITS || longest > MAX_CHARS || units.some((u) => !u.length)) {
-    return `outside limits count=${units.length} longest=${longest}`;
+  const longest = texts.reduce((n, u) => Math.max(n, u.length), 0);
+  if (texts.length > MAX_TEXTS || longest > MAX_CHARS || texts.some((u) => !u.length)) {
+    return `outside limits count=${texts.length} longest=${longest}`;
   }
   return null;
 }
@@ -48,16 +48,16 @@ function send(res, status, body) {
 }
 
 export function createEncoder({ upstream, log = console.log, timeoutMs = 10_000 }) {
-  async function embed(units) {
+  async function embed(texts) {
     const res = await fetch(upstream, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ input: units, model: MODEL }),
+      body: JSON.stringify({ input: texts, model: MODEL }),
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) throw new AdapterError(`upstream status ${res.status}`);
     const rows = (await res.json()).data;
-    if (!Array.isArray(rows) || rows.length !== units.length) throw new AdapterError('upstream vector count');
+    if (!Array.isArray(rows) || rows.length !== texts.length) throw new AdapterError('upstream vector count');
     const vectors = [...rows].sort((a, b) => a.index - b.index).map((r) => r.embedding);
     if (!vectors.every((v) => Array.isArray(v) && v.length && v.every(Number.isFinite))) throw new AdapterError('upstream vector values');
     return vectors;
@@ -97,11 +97,11 @@ export function createEncoder({ upstream, log = console.log, timeoutMs = 10_000 
       const why = refusal(body);
       if (why) {
         log(`POST /embed 400 ${why}`);
-        return send(res, 400, { error: 'units must be a list of non-empty strings within limits' });
+        return send(res, 400, { error: 'texts must be a list of non-empty strings within limits' });
       }
       const started = Date.now();
-      const vectors = await embed(body.units);
-      log(`POST /embed 200 units=${body.units.length} ms=${Date.now() - started}`);
+      const vectors = await embed(body.texts);
+      log(`POST /embed 200 texts=${body.texts.length} ms=${Date.now() - started}`);
       return send(res, 200, { artifact_sha256: ARTIFACT_SHA256, vectors });
     }
 

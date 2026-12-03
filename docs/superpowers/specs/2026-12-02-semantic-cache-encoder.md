@@ -1,6 +1,6 @@
 # Encoder for the Privilege gateway's semantic cache
 
-**Status:** built, not deployed. **Owner:** Curtis (go-ahead needed before anything touches the cluster or console).
+**Status:** verified 2026-12-03 (results below). **Owner:** Curtis.
 
 ## Goal
 
@@ -8,15 +8,15 @@ Let the gateway's per-key semantic cache work in the lab. Today every call is `b
 because the key's embedding URL points at an OpenAI-style service and the gateway speaks its own protocol.
 This is **our stand-in encoder**, not Ping's. What it proves is how the gateway behaves with these embeddings.
 
-## What the gateway expects (read from the binary, not documented by Ping)
+## What the gateway expects (observed and read from the binary, not documented by Ping)
 
 | Call | Shape | Confidence |
 |---|---|---|
 | `GET <url>/info` | `{"artifact_sha256": "<hex>"}` | message `/info reports no artifact_sha256` |
-| `POST <url>/embed` request | `{"units": ["text", ...]}` | JSON tag `units`; the element type is a **guess** |
+| `POST <url>/embed` request | `{"texts": ["...", ...]}` | **observed** 2026-12-03 (four strings). The first guess, `units`, was wrong |
 | `POST <url>/embed` reply | `{"artifact_sha256": "<hex>", "vectors": [[...]]}` | JSON tags `vectors`, `artifact_sha256` |
 
-If the request guess is wrong the adapter answers 400 and logs the field names and types it received, never the text.
+If the request shape ever differs, the adapter answers 400 and logs the field names and types it received, never the text.
 
 ## Design
 
@@ -39,13 +39,22 @@ change when the model changes, because the gateway keys its cache by it.
 3. "capital of France" then "capital of Spain" is **not** answered from the cache.
 4. The adapter's log contains no prompt text.
 
+### Results, 2026-12-03
+
+1. 23 of 23 tests pass.
+2. Pass: second call `x-llmgw-cache: hit` (1.0000 for a repeat, 0.9766 reworded); Redis went from 0 keys to 11.
+3. Pass, with a different pair: Japan then Brazil gave `miss`, `miss`. (France then Spain was not run live; they score 0.738.)
+4. Pass: none of the question words appear in the adapter's log.
+
+The known limit below was reproduced: the reversed transfer returned the first answer at 0.9928.
+
 ## Unhappy paths
 
 | Case | Result |
 |---|---|
 | Embeddings service down or slow | adapter 502 after 10 s; the gateway's own message says it then serves uncached (unverified) |
-| Request shape differs from the guess | 400 and a log line with field names and types; fix and redeploy |
-| Empty, non-string, too many or oversized units | 400 with the count and longest length logged, nothing sent upstream |
+| Request shape differs | 400 and a log line with field names and types; fix and redeploy |
+| Empty, non-string, too many or oversized texts | 400 with the count and longest length logged, nothing sent upstream |
 | Body over 256 KB, or deeply nested | 413 or 400; the process stays up |
 | Upstream returns the wrong number of vectors or non-numbers | 502 |
 | Opposite requests that read alike | **cache returns the wrong answer**, see below |

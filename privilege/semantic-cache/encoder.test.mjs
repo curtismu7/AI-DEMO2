@@ -45,30 +45,30 @@ test('/info reports a stable sha256', async (t) => {
 test('/embed returns one vector per unit, in order, with the same artifact', async (t) => {
   // Upstream answers out of order: the index decides.
   const { post } = await setup(t, { reply: (input) => ({ data: input.map((s, index) => ({ index, embedding: [s.length] })).reverse() }) });
-  const body = await (await post({ units: ['a', 'bbb'] })).json();
+  const body = await (await post({ texts: ['a', 'bbb'] })).json();
   assert.deepEqual(body.vectors, [[1], [3]]);
   assert.equal(body.artifact_sha256, ARTIFACT_SHA256);
 });
 
 test('an unexpected request shape is a 400 that logs names and types, never text', async (t) => {
   const { post, seen, logs } = await setup(t);
-  const res = await post({ units: [{ text: 'SECRET PROMPT', role: 'user' }], extra: 'SECRET PROMPT' });
+  const res = await post({ texts: [{ text: 'SECRET PROMPT', role: 'user' }], extra: 'SECRET PROMPT' });
   assert.equal(res.status, 400);
   assert.equal(seen.length, 0);
   const line = logs.join('\n');
-  assert.match(line, /units/);
+  assert.match(line, /texts/);
   assert.match(line, /role/);
   assert.doesNotMatch(line, /SECRET/);
 });
 
 for (const [name, body, status] of [
-  ['no units', {}, 400],
-  ['empty units', { units: [] }, 400],
-  ['empty string', { units: [''] }, 400],
-  ['too many units', { units: Array(65).fill('a') }, 400],
-  ['oversized unit', { units: ['a'.repeat(8001)] }, 400],
+  ['no texts', {}, 400],
+  ['empty texts', { texts: [] }, 400],
+  ['empty string', { texts: [''] }, 400],
+  ['too many texts', { texts: Array(65).fill('a') }, 400],
+  ['oversized unit', { texts: ['a'.repeat(8001)] }, 400],
   ['not JSON', 'nope', 400],
-  ['body too large', { units: ['a'], pad: 'a'.repeat(300_000) }, 413],
+  ['body too large', { texts: ['a'], pad: 'a'.repeat(300_000) }, 413],
 ]) {
   test(`rejects ${name} without calling upstream`, async (t) => {
     const { post, seen } = await setup(t);
@@ -85,13 +85,13 @@ for (const [name, reply] of [
 ]) {
   test(`${name} is a 502`, { timeout: 5000 }, async (t) => {
     const { post } = await setup(t, { reply, timeoutMs: 200 });
-    assert.equal((await post({ units: ['a'] })).status, 502);
+    assert.equal((await post({ texts: ['a'] })).status, 502);
   });
 }
 
 test('success logs never contain the text', async (t) => {
   const { post, logs } = await setup(t);
-  await post({ units: ['SECRET PROMPT'] });
+  await post({ texts: ['SECRET PROMPT'] });
   assert.ok(logs.length > 0);
   assert.doesNotMatch(logs.join('\n'), /SECRET/);
 });
@@ -103,7 +103,7 @@ for (const [name, reply] of [
 ]) {
   test(`logs for ${name} never contain the text`, async (t) => {
     const { post, logs } = await setup(t, { reply });
-    assert.equal((await post({ units: ['SECRET PROMPT'] })).status, 502);
+    assert.equal((await post({ texts: ['SECRET PROMPT'] })).status, 502);
     assert.ok(logs.length > 0);
     assert.doesNotMatch(logs.join('\n'), /SECRET/);
   });
@@ -112,17 +112,17 @@ for (const [name, reply] of [
 test('logs for rejected requests never contain text, even as a body, key or value', async (t) => {
   const { post, logs } = await setup(t);
   await post('SECRET PROMPT not json');
-  await post({ units: { 'SECRET account balance for Jane': 1 } });
-  await post({ units: ['SECRET'.repeat(2000)] });
+  await post({ texts: { 'SECRET account balance for Jane': 1 } });
+  await post({ texts: ['SECRET'.repeat(2000)] });
   assert.equal(logs.length, 3);
   assert.doesNotMatch(logs.join('\n'), /SECRET|Jane/);
 });
 
 test('a rejection says which limit was hit, and a 413 is logged', async (t) => {
   const { post, logs } = await setup(t);
-  await post({ units: ['a'.repeat(8001)] });
-  await post({ units: Array(65).fill('a') });
-  await post({ units: ['a'], pad: 'a'.repeat(300_000) });
+  await post({ texts: ['a'.repeat(8001)] });
+  await post({ texts: Array(65).fill('a') });
+  await post({ texts: ['a'], pad: 'a'.repeat(300_000) });
   assert.match(logs[0], /longest=8001/);
   assert.match(logs[1], /count=65/);
   assert.match(logs[2], /413/);
@@ -130,7 +130,7 @@ test('a rejection says which limit was hit, and a 413 is logged', async (t) => {
 
 test('deeply nested input is rejected without taking the server down', async (t) => {
   const { url, post } = await setup(t);
-  const deep = `{"units":${'['.repeat(20_000)}${']'.repeat(20_000)}}`;
+  const deep = `{"texts":${'['.repeat(20_000)}${']'.repeat(20_000)}}`;
   assert.equal((await post(deep)).status, 400);
   assert.equal((await fetch(`${url}/healthz`)).status, 200);
 });
@@ -149,6 +149,14 @@ test('starts when run through a symlink, as from a ConfigMap mount', { timeout: 
     child.on('exit', (code) => reject(new Error(`exited ${code} without listening`)));
   });
   assert.equal((await fetch(`http://127.0.0.1:${port}/healthz`)).status, 200);
+});
+
+// What gateway v1.261127 sent on 2026-12-03: a `texts` list of four strings.
+test('accepts the request shape the gateway sends', async (t) => {
+  const { post } = await setup(t);
+  const res = await post({ texts: ['a', 'bb', 'ccc', 'dddd'] });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).vectors.length, 4);
 });
 
 test('unknown paths are 404', async (t) => {
