@@ -100,11 +100,13 @@ docker run --rm -v ai-demo-pingfederate-jvm-security:/v \
 
 On the SPIRE side, volumes (`spiffe-server-data`, `spiffe-agent-data`,
 `spiffe-bootstrap`) persist the CA, keys, and join token; after any agent
-container recreation, re-run
-`docker compose --profile spiffe run --rm spire-registration` so workload
-entries point at the live agent — or just run
-`scripts/spiffe-recover.sh`, which does the stop → re-register → start
-sequence and waits for the workload API socket.
+container recreation, or after the stack has been
+stopped for a while, run `scripts/spiffe-recover.sh`. A healthy agent keeps its
+identity; the script re-registers the entries and restarts the `spiffe-helper`
+containers. A stranded agent (restart loop, `certificate signed by unknown
+authority`) is cold-started: its `agent-data.json` and `keys.json` are renamed to
+`*.bak`, a new join token is issued and the entries move to the new agent.
+`--force` cold-starts a healthy agent too.
 
 ---
 
