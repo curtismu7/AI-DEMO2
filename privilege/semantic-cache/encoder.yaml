@@ -1,0 +1,80 @@
+# Stand-in encoder for the Privilege gateway's semantic cache (2026-12-02). NOT Ping's encoder.
+# Not part of any deploy list: apply by hand, from the repo root.
+#   kubectl --context us -n ping-devops-cmuir create configmap privilege-semantic-cache-encoder \
+#     --from-file=encoder.mjs=privilege/semantic-cache/encoder.mjs --dry-run=client -o yaml \
+#     | kubectl --context us -n ping-devops-cmuir apply -f -
+#   kubectl --context us -n ping-devops-cmuir apply -f privilege/semantic-cache/encoder.yaml
+# After changing encoder.mjs, re-run the first command, then:
+#   kubectl --context us -n ping-devops-cmuir rollout restart deploy/privilege-semantic-cache-encoder
+# Key setting ("Embedding model URL"):
+#   http://privilege-semantic-cache-encoder.ping-devops-cmuir.svc.cluster.local:8080
+# ClusterIP only: it takes no credentials, so it must never get an Ingress.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: privilege-semantic-cache-encoder
+  labels:
+    app: privilege-semantic-cache-encoder
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: privilege-semantic-cache-encoder
+  template:
+    metadata:
+      labels:
+        app: privilege-semantic-cache-encoder
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+      containers:
+        - name: encoder
+          # node:26-alpine, digest-pinned (repo rule for third-party images). Multi-arch index.
+          image: node@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f
+          command: ["node", "/srv/encoder.mjs"]
+          env:
+            - name: EMBEDDINGS_URL
+              value: http://embeddings:8080/v1/embeddings
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8080}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: 8080}
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {cpu: 300m, memory: 160Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: code
+              mountPath: /srv
+              readOnly: true
+      volumes:
+        - name: code
+          configMap:
+            name: privilege-semantic-cache-encoder
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: privilege-semantic-cache-encoder
+  labels:
+    app: privilege-semantic-cache-encoder
+spec:
+  type: ClusterIP
+  selector:
+    app: privilege-semantic-cache-encoder
+  ports:
+    - port: 8080
+      targetPort: 8080
+      name: http
