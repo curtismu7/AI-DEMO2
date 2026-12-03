@@ -4,7 +4,6 @@
 // Never logs prompt text. Why and limits: docs/superpowers/specs/2026-12-02-semantic-cache-encoder.md
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { pathToFileURL } from 'node:url';
 
 // Not a file hash: it identifies the model behind the vectors. Change it whenever the model changes,
 // because the gateway keys its cache by it.
@@ -15,14 +14,31 @@ const MAX_BODY = 256 * 1024;
 const MAX_UNITS = 64;
 const MAX_CHARS = 8000;
 
-// Field names and types only, for diagnosing a wrong protocol guess.
+// Field names and types only, for diagnosing a wrong protocol guess. A key is printed only if it looks
+// like a field name, in case the body turns out to be a map keyed by text.
 function shape(value, depth = 0) {
+  if (value === null) return 'null';
+  if (typeof value !== 'object') return typeof value;
+  if (depth > 2) return 'nested';
   if (Array.isArray(value)) return value.length ? [shape(value[0], depth + 1), `x${value.length}`] : [];
-  if (value && typeof value === 'object') {
-    if (depth > 2) return 'object';
-    return Object.fromEntries(Object.entries(value).slice(0, 20).map(([k, v]) => [k.slice(0, 40), shape(v, depth + 1)]));
+  return Object.fromEntries(Object.entries(value).slice(0, 20)
+    .map(([k, v]) => [/^[A-Za-z_][A-Za-z0-9_]{0,23}$/.test(k) ? k : '<key>', shape(v, depth + 1)]));
+}
+
+// An error whose message is one of our own strings, so it is safe to log.
+class AdapterError extends Error {}
+
+// Why a body is refused, or null: counts and lengths for a limit, names and types for a wrong shape.
+function refusal(body) {
+  const units = body?.units;
+  if (!Array.isArray(units) || !units.length || !units.every((u) => typeof u === 'string')) {
+    return `unexpected shape ${JSON.stringify(shape(body))}`;
   }
-  return value === null ? 'null' : typeof value;
+  const longest = units.reduce((n, u) => Math.max(n, u.length), 0);
+  if (units.length > MAX_UNITS || longest > MAX_CHARS || units.some((u) => !u.length)) {
+    return `outside limits count=${units.length} longest=${longest}`;
+  }
+  return null;
 }
 
 function send(res, status, body) {
@@ -39,11 +55,11 @@ export function createEncoder({ upstream, log = console.log, timeoutMs = 10_000 
       body: JSON.stringify({ input: units, model: MODEL }),
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok) throw new Error(`upstream status ${res.status}`);
+    if (!res.ok) throw new AdapterError(`upstream status ${res.status}`);
     const rows = (await res.json()).data;
-    if (!Array.isArray(rows) || rows.length !== units.length) throw new Error('upstream vector count');
+    if (!Array.isArray(rows) || rows.length !== units.length) throw new AdapterError('upstream vector count');
     const vectors = [...rows].sort((a, b) => a.index - b.index).map((r) => r.embedding);
-    if (!vectors.every((v) => Array.isArray(v) && v.length && v.every(Number.isFinite))) throw new Error('upstream vector values');
+    if (!vectors.every((v) => Array.isArray(v) && v.length && v.every(Number.isFinite))) throw new AdapterError('upstream vector values');
     return vectors;
   }
 
@@ -65,8 +81,12 @@ export function createEncoder({ upstream, log = console.log, timeoutMs = 10_000 
       size += chunk.length;
       if (size <= MAX_BODY) chunks.push(chunk);
     });
-    req.on('end', async () => {
-      if (size > MAX_BODY) return send(res, 413, { error: 'body too large' });
+
+    async function answer() {
+      if (size > MAX_BODY) {
+        log('POST /embed 413 body too large');
+        return send(res, 413, { error: 'body too large' });
+      }
       let body;
       try {
         body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -74,29 +94,30 @@ export function createEncoder({ upstream, log = console.log, timeoutMs = 10_000 
         log('POST /embed 400 not JSON');
         return send(res, 400, { error: 'not JSON' });
       }
-      const units = body?.units;
-      if (!Array.isArray(units) || !units.length || units.length > MAX_UNITS
-        || !units.every((u) => typeof u === 'string' && u.length && u.length <= MAX_CHARS)) {
-        log(`POST /embed 400 unexpected shape ${JSON.stringify(shape(body))}`);
-        return send(res, 400, { error: 'units must be a list of non-empty strings' });
+      const why = refusal(body);
+      if (why) {
+        log(`POST /embed 400 ${why}`);
+        return send(res, 400, { error: 'units must be a list of non-empty strings within limits' });
       }
-      try {
-        const started = Date.now();
-        const vectors = await embed(units);
-        log(`POST /embed 200 units=${units.length} ms=${Date.now() - started}`);
-        return send(res, 200, { artifact_sha256: ARTIFACT_SHA256, vectors });
-      } catch (err) {
-        // err.message is one of our own strings or a fetch/timeout error; it holds no prompt text.
-        log(`POST /embed 502 ${err.name}: ${String(err.message).slice(0, 80)}`);
-        return send(res, 502, { error: 'embedding failed' });
-      }
-    });
+      const started = Date.now();
+      const vectors = await embed(body.units);
+      log(`POST /embed 200 units=${body.units.length} ms=${Date.now() - started}`);
+      return send(res, 200, { artifact_sha256: ARTIFACT_SHA256, vectors });
+    }
+
+    req.on('end', () => answer().catch((err) => {
+      // Other errors' messages can quote the upstream body, which can echo the text: log the name only.
+      log(`POST /embed 502 ${err instanceof AdapterError ? err.message : err.name}`);
+      if (!res.headersSent) send(res, 502, { error: 'embedding failed' });
+    }));
   });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// import.meta.main, not a path comparison: a ConfigMap mount runs this file through a symlink.
+if (import.meta.main) {
   const upstream = process.env.EMBEDDINGS_URL || 'http://embeddings:8080/v1/embeddings';
-  const port = Number(process.env.PORT || 8080);
-  createEncoder({ upstream }).listen(port, '0.0.0.0', () => console.log(`semantic-cache encoder on :${port} -> ${upstream}`));
+  const server = createEncoder({ upstream });
+  server.listen(Number(process.env.PORT || 8080), '0.0.0.0',
+    () => console.log(`semantic-cache encoder on :${server.address().port} -> ${upstream}`));
   process.on('SIGTERM', () => process.exit(0));
 }

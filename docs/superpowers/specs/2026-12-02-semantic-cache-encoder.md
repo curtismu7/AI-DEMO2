@@ -44,9 +44,9 @@ change when the model changes, because the gateway keys its cache by it.
 | Case | Result |
 |---|---|
 | Embeddings service down or slow | adapter 502 after 10 s; the gateway's own message says it then serves uncached (unverified) |
-| Request shape differs from the guess | 400 and a log line with key names and types; fix and redeploy |
-| Empty, non-string, too many or oversized units | 400, nothing sent upstream |
-| Body over 256 KB | 413 |
+| Request shape differs from the guess | 400 and a log line with field names and types; fix and redeploy |
+| Empty, non-string, too many or oversized units | 400 with the count and longest length logged, nothing sent upstream |
+| Body over 256 KB, or deeply nested | 413 or 400; the process stays up |
 | Upstream returns the wrong number of vectors or non-numbers | 502 |
 | Opposite requests that read alike | **cache returns the wrong answer**, see below |
 | Rollback | set the key's embedding URL back, or turn the key's Semantic cache switch off; delete the Deployment |
@@ -73,8 +73,9 @@ key's limits are not changed.
 
 ## Out of scope
 
-Authentication between gateway and encoder (the gateway rejects credentials in the URL; access is limited by the
-namespace NetworkPolicy), TLS inside the namespace, intent detection, non-English text, a trained or Ping encoder.
+Authentication between gateway and encoder (the gateway rejects credentials in the URL; the namespace
+NetworkPolicy admits this namespace and the two ingress-nginx controllers, and there is no Ingress), TLS inside the
+namespace, intent detection, non-English text, a trained or Ping encoder.
 
 ## Go-ahead needed for
 
