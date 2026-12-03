@@ -14,6 +14,7 @@ description: Set up and troubleshoot non-human identities (NHI) (now called Fede
 > for the same object. The deck is inconsistent (slide 57 still lists "Non-Human Identity"), so confirm before correcting a customer.
 > New swagger fields (2026-10-31): see `~/Documents/privilege-swagger-baselines/DIFF-2026-10-26-to-2026-10-31.md`.
 
+
 This is the record of what we built and what bit us (Oct 2026, Ping-hosted
 gateway, mcpgw `v1.261009`-era). Each claim is tagged:
 
@@ -141,6 +142,8 @@ consumers, confirm the old value now gives 401, and revoke (`Revoked: true`) bef
 Consumers hold only the VirtualKey; policies and doors are not bound to key names — but grants
 reference keys **by name**, so a delete+recreate with the *same* name keeps its grants. Find where
 a key lives by sha256-prefix match against cluster secrets and `.env` files, never by printing it.
+After rotating, remember that a key can sit in several unlinked places (we found one in three);
+repoint every copy or the old value can remain active in a consumer you missed.
 
 ## Secrets hygiene
 
@@ -154,7 +157,7 @@ a key lives by sha256-prefix match against cluster secrets and `.env` files, nev
 ## Automating it (console REST API)
 
 The API has full CRUD (`agentaccesskeys`, `pacpolicys`, `applications`, `tagpolicys`,
-`nonhumanidentities`…). See the `privilege-console-api` skill for auth; the short version:
+`nonhumanidentities`…). For AI-DEMO2 console API authentication, read its local `~/Development/AI-DEMO2/.claude/skills/privilege-console-api/SKILL.md` (not installed globally); the short version:
 
 - **Local console** (`https://local.procyon.ai:8643`, served by the PingOne Privilege desktop
   app): accepts the "For Developers" key/secret headers — but a later 51-request probe showed it
@@ -349,6 +352,7 @@ configuration and every fix: `AI-DEMO2/privilege/PF-TOKEN-EXCHANGE-PASS-AGENT-TO
 7. Empty-body 200s → stale gateway node, not auth.
 8. Only then suspect the guardrail (check the key's AI Guard events for a block).
 
-Related: `privilege-console-api` (REST + auth), `privilege-mcpgw-agent-k8s` (gateway deploy),
-and in the repo `privilege/GATEWAY-SETTING-UP-A-CALLING-AGENT.md`,
+Related local AI-DEMO2 guidance: `.claude/skills/privilege-console-api/` (REST + auth),
+`.claude/skills/privilege-mcpgw-agent-k8s/` (gateway deploy), and in the repo
+`privilege/GATEWAY-SETTING-UP-A-CALLING-AGENT.md`,
 `privilege/WORKLOAD-IDENTITY-AGENT-CALLERS.md`, `privilege/AGENT-REGISTRY-SIDECAR-ROLLOUT.md`.
