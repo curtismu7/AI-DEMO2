@@ -56,6 +56,13 @@ loadBalancer:
 # 8690). 0 = not published, the old behaviour.
 meshPort: 0
 
+# Appended to this release's node directories (logs and recordings, both hostPath).
+# They are named from nameOverride (default "agentless-mcpgw"), NOT the Helm release
+# name or namespace, so two releases with the same nameOverride that land on one node
+# share, and interleave, them. Set it on one of the two, e.g. "-<namespace>".
+# Empty = the historical path.
+hostPathSuffix: ""
+
 # Pod-level /etc/hosts entries, passed through as-is. Used to point a peer
 # gateway's hostname at its in-cluster Service so the mesh can reach it, e.g.
 #   hostAliases:

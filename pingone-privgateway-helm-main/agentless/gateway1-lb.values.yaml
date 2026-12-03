@@ -7,6 +7,12 @@
 # To park a gateway for a test, set its `parked` (or `ownParked`) to true and run
 # the same upgrade; the load balancer pods roll on their own.
 meshPort: 8690
+# Peers dial a node at <gatewayHostname>:8690. Empty would advertise the public hostname, where the ingress does not
+# serve 8690, so every peer timed out (found 2026-12-03). The pool releases set their own Service names the same way.
+gatewayHostname: agentless-mcpgw.ping-devops-curtismuir.svc.cluster.local
+# The NYL gateway (release agentless-mcpgw2, ping-devops-cmuir) uses the same default nameOverride, which names the
+# node directories; on one node the two wrote into one log directory.
+hostPathSuffix: -ping-devops-curtismuir
 # This release's own gateway (agentless-mcpgw, ns ping-devops-curtismuir) is the live node `mcpgw-ct-new1` on the
 # new tenant (earlier it was the retired old-tenant gateway, scaled to 0). It runs 1 replica; with 0 here an upgrade
 # would take it down.
@@ -89,10 +95,9 @@ opensearch:
       cpu: 25m
 
 # Pin the gateway image to a version tag, never the floating `latest` (it only refreshes on pod recreation, so what
-# runs would depend on when a pod last restarted). This release's own gateway is the retired old-tenant one (scaled to
-# 0); the pool gateways have their own releases. v1.261127 is what every hosted gateway runs since 2026-11-28 (the
-# newest tag then; `latest` matched none of the v1.2611xx tags, so never use it); the NYL builds (v1.261112-NYL*) are no
+# runs would depend on when a pod last restarted). The pool gateways have their own releases. v1.261203 is what every hosted gateway runs since 2026-12-03 (the
+# newest tag then; `latest` matched none of the recent tags, so never use it); the NYL builds (v1.261112-NYL*) are no
 # longer used for the shared gateways. Raise this tag together with the live release: a `helm upgrade` from this file
 # would otherwise downgrade a gateway that was upgraded by hand.
 image:
-  tag: v1.261127
+  tag: v1.261203

@@ -263,7 +263,7 @@ spec:
       volumes:
         - name: logs
           hostPath:
-            path: /var/log/procyon/{{ include "agentless-mcpgw.name" . }}
+            path: /var/log/procyon/{{ include "agentless-mcpgw.name" . }}{{ .Values.hostPathSuffix | default "" }}
             type: DirectoryOrCreate
         - name: ssl
           persistentVolumeClaim:
@@ -273,7 +273,7 @@ spec:
             secretName: {{ include "agentless-mcpgw.name" . }}-tls
         - name: recordings
           hostPath:
-            path: /var/lib/procyon/recordings/{{ include "agentless-mcpgw.name" . }}
+            path: /var/lib/procyon/recordings/{{ include "agentless-mcpgw.name" . }}{{ .Values.hostPathSuffix | default "" }}
             type: DirectoryOrCreate
         - name: oidc-config
           secret:
