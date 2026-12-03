@@ -5,6 +5,23 @@ Update this file whenever a bug is fixed: add the bug, cause, fix, and test refe
 
 ---
 
+## 2026-12-02 — SPIRE agent restart-looped for ten days and the recovery script could not fix it
+
+**Symptom**: `ai-demo-spire-agent` restarting since 2026-11-22 with `x509: certificate signed by unknown authority`;
+the `spiffe-helper` files stayed dated 11-22.
+
+**Root cause**: The agent's SVID expired, join tokens are single-use, and its cached CA bundle had rotated out.
+`scripts/spiffe-recover.sh` kept that cache, and its registration step failed with `a parent ID is required` because
+no live agent existed, leaving the agent stopped. The helpers had stopped retrying.
+
+**Fix**: if restarting the agent does not help, the script sets the cached files aside, ignores the first
+registration pass (it only needs the token), registers again once the agent is healthy, and restarts the helpers. It
+changes nothing if the server is down, and puts the files back if the cold start fails.
+
+**Test**: `scripts/spiffe-recover.test.sh` (in `hygiene:check:core`).
+
+---
+
 ## 2026-10-26 — sensitive airline bookings: token exchange failed with HTTP 400 (then 401)
 
 **Symptom**: Asking for "access my sensitive airline bookings" and approving it ended in "The MCP gateway rejected the
