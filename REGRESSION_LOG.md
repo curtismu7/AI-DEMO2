@@ -14,8 +14,9 @@ the `spiffe-helper` files stayed dated 11-22.
 `scripts/spiffe-recover.sh` kept that cache, and its registration step failed with `a parent ID is required` because
 no live agent existed, leaving the agent stopped. The helpers had stopped retrying.
 
-**Fix**: the script sets the cached files aside, ignores the first registration pass (it only needs the token),
-registers again once the agent is healthy, and restarts the helpers. It changes nothing if the server is down.
+**Fix**: if restarting the agent does not help, the script sets the cached files aside, ignores the first
+registration pass (it only needs the token), registers again once the agent is healthy, and restarts the helpers. It
+changes nothing if the server is down, and puts the files back if the cold start fails.
 
 **Test**: `scripts/spiffe-recover.test.sh` (in `hygiene:check:core`).
 

@@ -103,10 +103,11 @@ On the SPIRE side, volumes (`spiffe-server-data`, `spiffe-agent-data`,
 container recreation, or after the stack has been
 stopped for a while, run `scripts/spiffe-recover.sh`. A healthy agent keeps its
 identity; the script re-registers the entries and restarts the `spiffe-helper`
-containers. A stranded agent (restart loop, `certificate signed by unknown
-authority`) is cold-started: its `agent-data.json` and `keys.json` are renamed to
-`*.bak`, a new join token is issued and the entries move to the new agent.
-`--force` cold-starts a healthy agent too.
+containers. An unhealthy one is first restarted with its cache. If it stays down
+(restart loop, `certificate signed by unknown authority`) it is cold-started: its
+`agent-data.json` and `keys.json` are renamed to `*.bak`, a new join token is
+issued and the entries move to the new agent. A failed cold start puts the files
+back. `--force` cold-starts a healthy agent too.
 
 ---
 
