@@ -134,6 +134,11 @@ data:
   # that is not a demo.
   A2A_DEMO_RELAY_CARD_TEXT: "true"
 
+  # Put every demo user's account balances back to the defaults each time the API server
+  # starts, so a demo never runs out of money. Off by default in a pod (KUBERNETES_SERVICE_HOST
+  # is set); this turns it on. Needs an image that contains services/resetBalancesOnStart.js.
+  DEMO_RESET_BALANCES_ON_START: "true"
+
   # Feature flag (hand-managed): enable the HTTP MCP transport alongside WS.
   HTTP_MCP_TRANSPORT_ENABLED: "true"
 
