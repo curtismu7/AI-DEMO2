@@ -250,6 +250,6 @@ It returned HTTP 200. The first scan finished within about a minute: `Status.Sta
 | Self-Hosted Agents page shows the findings | **Verified** by the owner in the console |
 | AgentCore connection from the console wizard | **Failed:** saved, but not listed in the console or the API, and no `AssumeRole` in CloudTrail |
 | AgentCore connection `aws-agentcore-demo` from the API | **Verified:** HTTP 200; first scan `Synced`, `AgentCount` 15 |
-| Agents appear under AI Platform Agents | **Verified** by the API count (15); check the console list |
+| Agents appear under AI Platform Agents | **Verified:** API count 15, and the owner saw them in the console on 2026-12-04 |
 
 Related: [Sensor on Kubernetes (our environment)](SENSOR-KUBERNETES-OUR-ENVIRONMENT.md), [Sensor on Docker (our environment)](SENSOR-DOCKER-OUR-ENVIRONMENT.md), [AI Platform accounts setup](AI-PLATFORM-ACCOUNTS-SETUP.md), [When to use what](AGENT-PRIVILEGE-WHEN-TO-USE-WHAT.md).
