@@ -85,6 +85,7 @@ An in-app copy of this index is served at `/privilege-docs-index` in the demo UI
 | [Sensor on Docker (our environment)](SENSOR-DOCKER-OUR-ENVIRONMENT.md) | Drive (SE) | Our Docker→local-gateway→Docker loop, our values, and the 2026-10-01 sensor failure and fix |
 | [Sensor on Kubernetes (guide)](SENSOR-KUBERNETES-GUIDE.md) | Drive (SE) | The sensor on any Kubernetes cluster: Helm install, ServiceAccount-token identity, chart values |
 | [Sensor on Kubernetes (our environment)](SENSOR-KUBERNETES-OUR-ENVIRONMENT.md) | Drive (SE) | Our values, how `k8s/deploy.sh` installs the sensor, open questions |
+| [Agent discovery setup: OrbStack sensors and AgentCore](AGENT-DISCOVERY-SETUP-ORBSTACK-AND-AGENTCORE.md) | — | Step by step, 2026-12-03: Self-Hosted Agents on OrbStack Docker and Kubernetes pointed at tenant 5bfb4e12, and the AI Platform Agents AgentCore connection (Organizations question, role, External ID, regions); what was verified and what was not |
 | [Sensor enforcement policies](SENSOR-ENFORCEMENT-POLICIES.md) | Drive (SE) | How a policy reaches the sensor, off/audit/enforce, what a rule contains, scope, what termination looks like, the tier, and a safe local test (tested live 2026-10-03) |
 
 ## Secrets Hub
