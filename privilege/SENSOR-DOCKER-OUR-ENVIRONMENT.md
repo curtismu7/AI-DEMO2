@@ -141,7 +141,23 @@ The BFF reads `PRIVILEGE_MCPGW_URL` from `demo_api_server/.env`. Today it holds 
 
 ### Sensor
 
-Running container, as recreated on 2026-10-01 at 20:26 UTC:
+**2026-12-03: pointed at tenant `5bfb4e12`.** The container described below still sent an audience from before the 2026-11-24 tenant rebuild (`priv-nhi-omngzx…`, a later value than the one in the table), so its findings did not reach `5bfb4e12`. The identity there is `docker-cmuir`: audience `priv-nhi-hdvoa3ur2nstj4mahxuwuqgblh6kxzca`, subject `nodesensor:mcpgw-ai-demo.ping-devops.com:8680`, and a pinned key whose kid (`MPQNO2F1…`) matches the key on the `procyon-nodesensor-key` volume. The replacement keeps that volume and that subject; it changes only the label and the audience. The old container is kept, stopped, as `procyon-nodesensor-old-20261203`:
+
+```bash
+docker run -d --name procyon-nodesensor --restart always --pid host \
+  --cap-drop ALL --cap-add BPF --cap-add PERFMON --cap-add KILL --cap-add SYS_ADMIN --cap-add SYS_PTRACE \
+  --security-opt label=disable \
+  -v /sys:/sys:ro -v procyon-nodesensor-key:/etc/procyon \
+  -v /var/lib/docker/containers:/var/lib/docker/containers:ro,rslave \
+  public.ecr.aws/v2s2h8i9/procyon-nodesensor:latest \
+  -docker -cluster docker-orbstack -controller hydra.privilege.pingone.com:443 \
+  -mint-audience priv-nhi-hdvoa3ur2nstj4mahxuwuqgblh6kxzca \
+  -mint-subject nodesensor:mcpgw-ai-demo.ping-devops.com:8680
+```
+
+`-cluster` is only the label stamped on events; it connects to no gateway. `-mint-subject` keeps the subject the identity already has, so the console needs no change. `SYS_ADMIN` and `SYS_PTRACE` match chart 0.1.14 and let the sensor probe workloads on other Docker networks.
+
+Running container, as recreated on 2026-10-01 at 20:26 UTC (superseded on 2026-12-03):
 
 | Setting | Value |
 | --- | --- |

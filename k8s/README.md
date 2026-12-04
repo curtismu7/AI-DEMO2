@@ -44,7 +44,8 @@ by default when the current Kubernetes context is `orbstack`. It uses the
 registered Privilege NHI with subject
 `system:serviceaccount:ai-demo:privilege-sensor`, audience configured by
 `PROCYON_NODESENSOR_AUDIENCE`, and cluster ID `k8-orbstack`. The chart is pinned
-to version `0.1.11`; the controller endpoint defaults to
+to version `0.1.14` (an upgrade from `0.1.11` needs the deploy run twice; see
+`privilege/SENSOR-KUBERNETES-OUR-ENVIRONMENT.md`); the controller endpoint defaults to
 `hydra.privilege.pingone.com:443`.
 
 Set `PROCYON_NODESENSOR_AUDIENCE` before deploying if the registered NHI has a
