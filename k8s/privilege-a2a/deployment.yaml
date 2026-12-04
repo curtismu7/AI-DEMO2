@@ -43,9 +43,10 @@ spec:
     spec:
       imagePullSecrets:
       - name: ghcr-pull-secret
+      - name: ghcr-pull-curtismu7
       containers:
       - name: mcpdemo
-        image: ghcr.io/ping-sandbox/ai-demo2-privilege-a2a-demo:sha-432cf862a7552222a24994be643db4c41d23fa66
+        image: ghcr.io/curtismu7/ai-demo2-privilege-a2a-demo:sha-432cf862a7552222a24994be643db4c41d23fa66
         imagePullPolicy: Always
         command: ["node", "dist/mcp-server/index.js"]
         ports:
@@ -116,9 +117,10 @@ spec:
     spec:
       imagePullSecrets:
       - name: ghcr-pull-secret
+      - name: ghcr-pull-curtismu7
       containers:
       - name: workeragentdemo
-        image: ghcr.io/ping-sandbox/ai-demo2-privilege-a2a-demo:sha-432cf862a7552222a24994be643db4c41d23fa66
+        image: ghcr.io/curtismu7/ai-demo2-privilege-a2a-demo:sha-432cf862a7552222a24994be643db4c41d23fa66
         imagePullPolicy: Always
         command: ["node", "dist/worker-agent/index.js"]
         ports:
@@ -223,9 +225,10 @@ spec:
     spec:
       imagePullSecrets:
       - name: ghcr-pull-secret
+      - name: ghcr-pull-curtismu7
       containers:
       - name: mainagentdemo
-        image: ghcr.io/ping-sandbox/ai-demo2-privilege-a2a-demo:sha-432cf862a7552222a24994be643db4c41d23fa66
+        image: ghcr.io/curtismu7/ai-demo2-privilege-a2a-demo:sha-432cf862a7552222a24994be643db4c41d23fa66
         imagePullPolicy: Always
         command: ["node", "dist/main-agent/index.js"]
         ports:
