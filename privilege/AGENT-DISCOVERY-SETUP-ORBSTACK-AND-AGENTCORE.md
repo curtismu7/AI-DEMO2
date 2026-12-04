@@ -202,6 +202,33 @@ Save on the Summary step. The first scan should fill **AI Platform Agents → Ag
 - **Some agents missing:** a region is not selected. Edit the connection, add the region, and save.
 - **Shared account:** the inventory lists other people's runtimes too. Viewing them is fine; quarantine or kill only agents we created.
 
+**Check that the save created the connection.** On 2026-12-03 the wizard reached Summary and was saved with the right tenant and all three regions, yet the connection was never listed in the console, and the API returned none:
+
+```bash
+curl -sk "https://local.procyon.ai:8643/api/$T/v1/aiagentaccounts" -H "x-procyon-session-id: $(uuidgen)"
+```
+
+A crawler that has never started also leaves no trace in AWS: CloudTrail shows no `AssumeRole` on the role, not even a failed one. A wrong External ID would show as a failed `AssumeRole`.
+
+**Fallback: create it through the API.** The object kind is `AIAgentAccount`. Read the role ARN and External ID from IAM when the command runs, so neither is ever printed. Include `ObjectMeta.ID` (base64 of `<tenant>@@@default@@@<name>`):
+
+```bash
+T=5bfb4e12-8d71-4b81-8ef8-940b91728c05; NAME=aws-agentcore-demo
+ROLE_ARN=$(aws iam get-role --role-name ProcyonAgentCoreFullOps --profile p1priv --query Role.Arn --output text)
+EXT_ID=$(aws iam get-role --role-name ProcyonAgentCoreFullOps --profile p1priv \
+  --query 'Role.AssumeRolePolicyDocument.Statement[0].Condition.StringEquals."sts:ExternalId"' --output text)
+ID=$(printf '%s@@@default@@@%s' "$T" "$NAME" | base64)
+curl -sk -X POST "https://local.procyon.ai:8643/api/$T/v1/aiagentaccounts" \
+  -H "x-procyon-session-id: $(uuidgen)" -H 'content-type: application/json' \
+  --data-binary @- <<EOF
+{"ObjectMeta":{"Kind":"AIAgentAccount","Tenant":"$T","Namespace":"default","Name":"$NAME","ID":"$ID"},
+ "Spec":{"Type":"AGENTCORE","AgentCoreSpec":{"RoleARN":"$ROLE_ARN","ExternalID":"$EXT_ID",
+ "Regions":{"Elems":["us-east-1","us-east-2","us-west-2"]}}}}
+EOF
+```
+
+It returned HTTP 200. The first scan finished within about a minute: `Status.Status.Status` = `Synced`, `Status.AgentCount` = `15`, the same as the 15 runtimes counted in 2.4.
+
 ## Traps
 
 | Symptom | Cause | Fix |
@@ -211,6 +238,8 @@ Save on the Summary step. The first scan should fill **AI Platform Agents → Ag
 | `service resolution unavailable`, `egress filter unavailable … MEMLOCK` | Chart 0.1.11 | Chart 0.1.14 |
 | Docker sensor `Unauthenticated` after a reboot or prune | Signing key lost, so a new key ID | Restore the key volume, or print `-mint-jwks` and paste the new key into the identity |
 | AgentCore connection `failed to assume role` | External ID mismatch, or punctuation in it | Letters and digits only, same value in role trust and console |
+| Wizard saved, connection not listed, no `AssumeRole` in CloudTrail | The console save did not create the object | Create it through the API (2.5) |
+| `aws: Your session has expired` minutes after `aws login` | A second `aws login` rewrote the profile | Run `aws login --profile p1priv` once more |
 
 ## Status
 
@@ -219,8 +248,8 @@ Save on the Summary step. The first scan should fill **AI Platform Agents → Ag
 | Kubernetes sensor → `k8-orbstack` | **Verified:** chart 0.1.14, `reported findings … accepted`, pods named in the log |
 | Docker sensor → `docker-cmuir` | **Verified:** recreated, `reported findings … accepted` |
 | Self-Hosted Agents page shows the findings | **Verified** by the owner in the console |
-| AgentCore connection saved in the console | Saved by the owner. **Not verified:** the console API (`/v1/aiagentaccounts`) listed no accounts right after; the new wizard may store a different object |
-| Crawler assumes `ProcyonAgentCoreFullOps` | **Not verified:** CloudTrail check skipped |
-| Agents appear under AI Platform Agents | **Not verified** |
+| AgentCore connection from the console wizard | **Failed:** saved, but not listed in the console or the API, and no `AssumeRole` in CloudTrail |
+| AgentCore connection `aws-agentcore-demo` from the API | **Verified:** HTTP 200; first scan `Synced`, `AgentCount` 15 |
+| Agents appear under AI Platform Agents | **Verified** by the API count (15); check the console list |
 
 Related: [Sensor on Kubernetes (our environment)](SENSOR-KUBERNETES-OUR-ENVIRONMENT.md), [Sensor on Docker (our environment)](SENSOR-DOCKER-OUR-ENVIRONMENT.md), [AI Platform accounts setup](AI-PLATFORM-ACCOUNTS-SETUP.md), [When to use what](AGENT-PRIVILEGE-WHEN-TO-USE-WHAT.md).
