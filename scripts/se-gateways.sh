@@ -76,14 +76,15 @@ upgrade_one() {
     return 1
   fi
   echo "OK   $rel ($ns): render contains all $(sidecar_names | wc -l | tr -d ' ') sidecars"
-  if [[ "$APPLY" == 1 ]]; then helm "${args[@]}"; fi
+  # --wait: a node that does not come up stops the run before the next one restarts.
+  if [[ "$APPLY" == 1 ]]; then helm "${args[@]}" --wait --timeout 10m; fi
 }
 
 cmd_upgrade() {
   APPLY=0; [[ "${1:-}" == "--apply" ]] && APPLY=1
   # The extra nodes first: they are not carrying the apps while they restart.
   if gw3_installed; then upgrade_one "$GW1_NS" "$GW3_REL" -f "$AG/gateway3.values.yaml"; fi
-  # No landingPage override: gateway 2 serves its own home page, and --reuse-values keeps it.
+  # No landingPage override: gateway 2 serves its own home page (sidecars.values.yaml enables it).
   upgrade_one "$GW2_NS" "$GW2_REL" -f "$AG/gateway2-mesh.values.yaml"
   upgrade_one "$GW1_NS" "$GW1_REL" -f "$AG/gateway1-lb.values.yaml"
   [[ $APPLY -eq 1 ]] || echo "Dry run only. Re-run with --apply to upgrade."

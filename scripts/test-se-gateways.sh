@@ -46,7 +46,10 @@ check "dry run upgrades nothing" 0 "$(upgrades)"
 # 2. --apply with a complete render upgrades both releases.
 : > "$LOG"; "$BASEDIR/scripts/se-gateways.sh" upgrade --apply >/dev/null 2>&1
 check "--apply upgrades both" 2 "$(upgrades)"
-check "gateway 2 keeps its home page" 0 "$(grep -c 'agentless-mcpgw2.*landingPage' "$LOG")"
+check "gateway 2 keeps its home page: no flag" 0 "$(grep -c 'agentless-mcpgw2.*landingPage' "$LOG")"
+check "gateway 2 keeps its home page: overlay does not turn it off" 0 \
+  "$(grep -c '^landingPage:' "$BASEDIR/pingone-privgateway-helm-main/agentless/gateway2-mesh.values.yaml")"
+check "each upgrade waits for its pods" 2 "$(grep -c '^helm upgrade .*--wait' "$LOG")"
 
 # 2b. Gateway 3 (same namespace as gateway 1) is upgraded only once its release exists.
 : > "$LOG"; GW3_INSTALLED=1 "$BASEDIR/scripts/se-gateways.sh" upgrade --apply >/dev/null 2>&1
@@ -72,7 +75,9 @@ if grep -qE '^ +image: ghcr\.io/curtismu7/' "$VALUES"; then
   check "values list the curtismu7 pull secret" 1 \
     "$(awk '/^imagePullSecrets:/{on=1;next} /^[^ #]/{on=0} on && $0=="  - name: ghcr-pull-curtismu7"' "$VALUES" | wc -l | tr -d ' ')"
 fi
-check "secrets copies the curtismu7 pull secret" 1 "$(grep -c 'ghcr-pull-curtismu7' <<<"$out")"
+check "values keep the rollback pull secret" 1 \
+  "$(awk '/^imagePullSecrets:/{on=1;next} /^[^ #]/{on=0} on && $0=="  - name: ghcr-pull-secret"' "$VALUES" | wc -l | tr -d ' ')"
+check "secrets copies the curtismu7 pull secret" 1 "$(grep -c '^copied   ghcr-pull-curtismu7' <<<"$out")"
 
 [ $FAIL -eq 0 ] && echo "se-gateways: all checks passed"
 exit $FAIL
