@@ -19,8 +19,7 @@
 # cluster and needs this same list, or sidecar apps fail on it with connection refused:
 #
 #   helm upgrade agentless-mcpgw2 <chart dir> -n ping-devops-cmuir --reuse-values \
-#     -f pingone-privgateway-helm-main/agentless/sidecars.values.yaml \
-#     --set landingPage.enabled=false
+#     -f pingone-privgateway-helm-main/agentless/sidecars.values.yaml
 #
 # VERIFY THE RENDER FIRST — `helm get values` will happily report values a
 # stale template never consumed, so it is not proof:
@@ -36,11 +35,13 @@
 # 8083 mcp-pingone, 8084 mcp-brave, 8085 guardrail-probe, 8086 mcp-promptguard.
 # A new sidecar takes 8087.
 
-# ghcr-pull-secret, NOT ghcr-pull. Both exist in this namespace; the running
-# Deployment uses ghcr-pull-secret, and naming the other one here would swap the
-# pull secret out from under all four sidecars on the next upgrade.
+# BOTH names, and both must exist in each gateway namespace (checked 2026-12-03):
+# ghcr-pull-curtismu7 reads the four private ghcr.io/curtismu7/ai-demo2-mcp-* images below
+# (mcp-brave is public); ghcr-pull-secret gets 403 on those four (the 2026-11-28 NYL outage)
+# but reads the older ghcr.io/cmuir_pingcorp copies a rollback would use. Neither is ghcr-pull.
 imagePullSecrets:
   - name: ghcr-pull-secret
+  - name: ghcr-pull-curtismu7
 
 # The gateway binary's sample page has no UTF-8 declaration, advertises demo
 # tools, and points public clients to localhost. Route only / to our page.

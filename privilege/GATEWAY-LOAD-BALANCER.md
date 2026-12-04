@@ -45,10 +45,10 @@ On gateway 2, the old enrollment files in `/procyon/ssl` were moved into
 
 **What it needs.**
 
-- The same sidecar list on both releases: `sidecars.values.yaml`. For gateway 2 add
-  `--set landingPage.enabled=false`.
+- The same sidecar list on both releases: `sidecars.values.yaml`. Gateway 2 serves its own
+  home page (since 2026-11-21), so the upgrade does not override `landingPage`.
 - The sidecars' secrets in both namespaces: `brave-secrets`, `banking-rest-secrets`,
-  `pingone-mcp-secrets`, `mcp-grafana-secrets`, `ghcr-pull-secret`. The Grafana one is not
+  `pingone-mcp-secrets`, `mcp-grafana-secrets`, `ghcr-pull-secret`, `ghcr-pull-curtismu7`. The Grafana one is not
   called `grafana-secrets` because in `ping-devops-cmuir` that name is Grafana's own secret.
 - Backend URLs that resolve from both namespaces: full Service names, never short ones.
 

@@ -33,7 +33,7 @@ gw3_installed() {
   helm --kube-context "$CTX" -n "$GW1_NS" status "$GW3_REL" >/dev/null 2>&1 || return 1
   [[ "$(kubectl --context "$CTX" -n "$GW1_NS" get deploy "$GW3_REL" -o jsonpath='{.spec.replicas}' 2>/dev/null)" != 0 ]]
 }
-SECRETS=(brave-secrets banking-rest-secrets pingone-mcp-secrets mcp-grafana-secrets ghcr-pull-secret)
+SECRETS=(brave-secrets banking-rest-secrets pingone-mcp-secrets mcp-grafana-secrets ghcr-pull-secret ghcr-pull-curtismu7)
 
 # Sidecar containers the render must contain: read from the values file, so adding one
 # there needs no edit here.
@@ -76,14 +76,16 @@ upgrade_one() {
     return 1
   fi
   echo "OK   $rel ($ns): render contains all $(sidecar_names | wc -l | tr -d ' ') sidecars"
-  if [[ "$APPLY" == 1 ]]; then helm "${args[@]}"; fi
+  # --wait: a node that does not come up stops the run before the next one restarts.
+  if [[ "$APPLY" == 1 ]]; then helm "${args[@]}" --wait --timeout 10m; fi
 }
 
 cmd_upgrade() {
   APPLY=0; [[ "${1:-}" == "--apply" ]] && APPLY=1
   # The extra nodes first: they are not carrying the apps while they restart.
   if gw3_installed; then upgrade_one "$GW1_NS" "$GW3_REL" -f "$AG/gateway3.values.yaml"; fi
-  upgrade_one "$GW2_NS" "$GW2_REL" -f "$AG/gateway2-mesh.values.yaml" --set landingPage.enabled=false
+  # No landingPage override: gateway 2 serves its own home page (sidecars.values.yaml enables it).
+  upgrade_one "$GW2_NS" "$GW2_REL" -f "$AG/gateway2-mesh.values.yaml"
   upgrade_one "$GW1_NS" "$GW1_REL" -f "$AG/gateway1-lb.values.yaml"
   [[ $APPLY -eq 1 ]] || echo "Dry run only. Re-run with --apply to upgrade."
 }
