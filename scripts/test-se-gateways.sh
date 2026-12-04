@@ -46,7 +46,7 @@ check "dry run upgrades nothing" 0 "$(upgrades)"
 # 2. --apply with a complete render upgrades both releases.
 : > "$LOG"; "$BASEDIR/scripts/se-gateways.sh" upgrade --apply >/dev/null 2>&1
 check "--apply upgrades both" 2 "$(upgrades)"
-check "gateway 2 gets landingPage off" 1 "$(grep -c 'agentless-mcpgw2.*landingPage.enabled=false' "$LOG")"
+check "gateway 2 keeps its home page" 0 "$(grep -c 'agentless-mcpgw2.*landingPage' "$LOG")"
 
 # 2b. Gateway 3 (same namespace as gateway 1) is upgraded only once its release exists.
 : > "$LOG"; GW3_INSTALLED=1 "$BASEDIR/scripts/se-gateways.sh" upgrade --apply >/dev/null 2>&1
@@ -64,6 +64,15 @@ check "missing source secret exits non-zero" 1 $([ $rc -ne 0 ] && echo 1 || echo
 check "existing secret kept" 1 "$(grep -c '^kept     brave-secrets' <<<"$out")"
 check "absent secret reported" 1 "$(grep -c 'MISSING in ping-devops-curtismuir: mcp-grafana-secrets' <<<"$out")"
 check "banking secret copied" 1 "$(grep -c '^copied   banking-rest-secrets' <<<"$out")"
+
+# 5. The private curtismu7 sidecar images need their own pull secret; without it a
+# restart gets 403 and the pod never comes up (NYL, 2026-11-28).
+VALUES="$BASEDIR/pingone-privgateway-helm-main/agentless/sidecars.values.yaml"
+if grep -qE '^ +image: ghcr\.io/curtismu7/' "$VALUES"; then
+  check "values list the curtismu7 pull secret" 1 \
+    "$(awk '/^imagePullSecrets:/{on=1;next} /^[^ #]/{on=0} on && $0=="  - name: ghcr-pull-curtismu7"' "$VALUES" | wc -l | tr -d ' ')"
+fi
+check "secrets copies the curtismu7 pull secret" 1 "$(grep -c 'ghcr-pull-curtismu7' <<<"$out")"
 
 [ $FAIL -eq 0 ] && echo "se-gateways: all checks passed"
 exit $FAIL
