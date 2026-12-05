@@ -145,8 +145,11 @@ rotation order: section 00b (its commands name the deleted gateway 2; use the re
    `gateway1-lb.values.yaml` (every later peer moves one hash position, so some clients change node once), and
    delete the node in the console.
 6. **A config-only load-balancer change** needs `kubectl rollout restart deploy/mcpgw-lb`: the Deployment's
-   `checksum/config` hashes values, not the rendered config. After the pods roll, every node waits out the
-   10-minute rise and the shared host answers `503 node=<NOSRV>` meanwhile; promote with `health up`.
+   `checksum/config` hashes values, not the rendered config. After the pods roll, read `show stat` on each
+   pod. On 2026-12-05 (haproxy 3.2, release `agentless-mcpgw` revision 116) the new pods marked all three
+   nodes UP at once, with no `503`. The 10-minute rise applies to a node that went DOWN (restarted or failed
+   its checks); the haproxy 3.0 rolls in Part 2 also waited it out after a roll. Promote any DOWN node with
+   `health up`.
 
 ## F. Checking it
 
