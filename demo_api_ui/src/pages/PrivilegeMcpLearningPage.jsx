@@ -14,12 +14,12 @@ import { PingPage, SimBanner, PageFrame, Section, CardGrid, Card, StatusChip, Kv
 // other diagram page.
 const PFL_NODES = [
   { id: "client", group: "user", label: "MCP Client", sub: ["BFF · LM Studio · Postman"], x: 40, y: 130 },
-  { id: "gw", group: "gateway", label: "Load balancer + 2 gateways", sub: ["sign-in · policy · audit"], x: 400, y: 130 },
+  { id: "gw", group: "gateway", label: "Load balancer + 3 gateway nodes", sub: ["sign-in · policy · audit"], x: 400, y: 130 },
   { id: "server", group: "resource", label: "Backend MCP Server", sub: ["in-cluster or sidecar"], x: 800, y: 130 },
 ];
 
 const PFL_EDGES = [
-  ["client", "gw", "One public URL", { detail: "Every client points at mcpgw.ai-demo.ping-devops.com — one door, two gateways behind it." }],
+  ["client", "gw", "One public URL", { detail: "Every client points at mcpgw.ai-demo.ping-devops.com — one door, three gateway nodes behind it." }],
   ["gw", "server", "Policy-gated proxy call", { detail: "The gateway signs the client in, checks policy, and only then proxies to the backend server." }],
 ];
 
@@ -183,7 +183,7 @@ export default function PrivilegeMcpLearningPage({ embedded = false }) {
 
             <h3 className="pu-h3">What this demo runs today</h3>
             <ul>
-              <li>Two gateways on Kubernetes behind one load balancer and one public URL:{" "}
+              <li>Three gateway nodes on Kubernetes behind one load balancer and one public URL:{" "}
                 <code>{"https://mcpgw.ai-demo.ping-devops.com/<AppName>/mcp"}</code></li>
               <li>Each MCP server is registered once in the Privilege console as an Agentic App</li>
               <li>Clients sign in with PingOne through the gateway. No client ID or secret is
@@ -252,8 +252,8 @@ export default function PrivilegeMcpLearningPage({ embedded = false }) {
                 ],
                 [
                   "Scales out behind one address",
-                  "Two gateways, one URL, one registration",
-                  "The X-Served-By response header names the gateway that answered. It is not shown on this page: use curl -i against the client URL.",
+                  "Three gateway nodes, one URL, one registration",
+                  "The X-Served-By response header names the node that answered. It is not shown on this page: use curl -i against the client URL.",
                 ],
               ]}
             />
@@ -287,8 +287,9 @@ export default function PrivilegeMcpLearningPage({ embedded = false }) {
               <ul>
                 <li>Check that the policy on the app you will use has not expired. An expired
                   policy denies exactly like a missing one.</li>
-                <li>Sign in once ahead of time in each client. A gateway restart forgets every
-                  registered client, and LM Studio then needs its entry removed and re-added.</li>
+                <li>Sign in once ahead of time in each client. Registrations survive a gateway
+                  restart (they are kept in a shared Redis), but a client that moves to another
+                  node signs in again.</li>
                 <li>Keep one app without a policy if you want a clean denial to show.</li>
               </ul>
             
@@ -296,10 +297,11 @@ export default function PrivilegeMcpLearningPage({ embedded = false }) {
 
             <Note tone="warn" title={<>Say these plainly if asked</>}>
               <ul>
-                <li>Both gateways serve every app. If one stops, the load balancer moves its clients
-                  to the other within about 10 seconds, and those clients sign in again.</li>
-                <li>Moving a client from one gateway to the other costs that person one sign-in,
-                  because sessions live in each gateway&apos;s memory.</li>
+                <li>Every node serves every app whose backend is an in-cluster Service. If one
+                  stops, the load balancer moves its clients to the others within about 10 seconds,
+                  and those clients sign in again.</li>
+                <li>Moving a client from one node to another costs that person one sign-in:
+                  registrations are shared, tokens live in each node&apos;s memory.</li>
                 <li>Guardrail verdicts of Alert and Sanitize are recorded in the console but are
                   not visible in the response. Only Block is.</li>
               </ul>
@@ -361,32 +363,51 @@ export default function PrivilegeMcpLearningPage({ embedded = false }) {
                   { label: "Role", value: "Receives everything for mcpgw.ai-demo.ping-devops.com and sends each client to one gateway." },
                 ]} />
               </Card>
-              <Card title="Gateway 1">
+              <Card title="Node mcpgw-ct-new1">
                 <KvList items={[
-                  { label: "Where", value: "Helm release agentless-mcpgw, ping-devops-curtismuir, mesh cluster ai-demo-cmuir" },
-                  { label: "Role", value: "Serves every Agentic App and runs the sidecar MCP servers." },
+                  { label: "Where", value: "Helm release agentless-mcpgw, ping-devops-curtismuir. The same release renders the load balancer." },
+                  { label: "Sidecars", value: "All eight sidecar MCP servers (Brave, Grafana, banking-rest, PingOne, OpenAPI banking, prompt guard, guardrail probe, OpenSearch)." },
                 ]} />
               </Card>
-              <Card title="Gateway 2">
+              <Card title="Node mcpgw-cm-pool1">
                 <KvList items={[
-                  { label: "Where", value: "Helm release agentless-mcpgw2, ping-devops-cmuir, second node of mesh cluster ai-demo-cmuir" },
-                  { label: "Role", value: "Serves every Agentic App itself and runs the same sidecar MCP servers." },
+                  { label: "Where", value: "Helm release agentless-mcpgw-pingid, ping-devops-cmuir. Direct host mcpgw-pingid.ai-demo.ping-devops.com." },
+                  { label: "Sidecars", value: "Three: banking-rest, OpenAPI banking and PingOne." },
+                ]} />
+              </Card>
+              <Card title="Node mcpgw-ct-pool2">
+                <KvList items={[
+                  { label: "Where", value: "Helm release agentless-mcpgw-pingid, ping-devops-curtismuir. Direct host mcpgw-pingid3.ai-demo.ping-devops.com." },
+                  { label: "Sidecars", value: "None." },
+                ]} />
+              </Card>
+              <Card title="Shared Redis (privilege-redis)">
+                <KvList items={[
+                  { label: "Where", value: "ping-devops-cmuir. Every node reads its URL from the Secret privilege-redis-url." },
+                  { label: "Role", value: "Holds registered clients, so a restart or a move does not lose them. It does not hold tokens." },
                 ]} />
               </Card>
             </CardGrid>
 
-            <h3 className="pu-h3">How the two gateways share one registration</h3>
+            <h3 className="pu-h3">How the nodes share one registration</h3>
             <ul>
               <li><strong>An app is registered once.</strong> An Agentic App is one tenant-wide
-                object bound to one Mesh Cluster.</li>
-              <li><strong>Both gateways are nodes of that cluster.</strong> Each serves every app
-                on its own, so nothing is forwarded between them and neither depends on the other.</li>
-              <li><strong>Every client is pinned to one gateway.</strong> Registrations, sign-in
-                state and tokens live in each gateway&apos;s memory, so a token from one gateway
-                gets <code>401</code> on the other. The load balancer hashes on the client
-                address and keeps every path for that client on the same gateway.</li>
-              <li><strong>Failover is automatic but not invisible.</strong> A failed gateway is
-                held out for 10 minutes. Clients that move sign in again.</li>
+                object bound to one Mesh Cluster, <code>ai-demo-cmuir</code>.</li>
+              <li><strong>All three gateways are nodes of that cluster.</strong> Each serves every
+                app on its own, so nothing is forwarded between them and none depends on another.</li>
+              <li><strong>Every client is pinned to one node per app.</strong> Sign-in state and
+                tokens live in each node&apos;s memory, so a token from one node gets{" "}
+                <code>401</code> on another. The load balancer hashes on the client address plus
+                the app, and routes the sign-in callback by a node tag it adds to the state.</li>
+              <li><strong>Registrations are shared.</strong> They are kept in Redis, so a
+                restarted node still knows the clients registered before.</li>
+              <li><strong>Failover is automatic but not invisible.</strong> A failed node is held
+                out for about 10 minutes. Clients that move sign in again.</li>
+              <li><strong>A sidecar app needs its sidecar on the node that takes the call.</strong>{" "}
+                Its backend is <code>{"http://localhost:<port>"}</code> in that node&apos;s pod,
+                and the nodes run different sidecar lists. A client that hashes such an app to a
+                node without the sidecar is expected to get <code>connection refused</code>; this
+                has not yet been observed on the three-node pool.</li>
             </ul>
 
             <h3 className="pu-h3">How a client connects</h3>
@@ -471,7 +492,7 @@ oidc:
               rows={[
                 ["443/TCP", "Inbound (ingress)", "The public URL. The ingress sends it to the load balancer."],
                 ["8623/TCP", "In-cluster", "The gateway Service port the load balancer talks to."],
-                ["8690/TCP", "In-cluster", "Gateway-to-gateway mesh. Must be published on both gateway Services (meshPort)."],
+                ["8690/TCP", "In-cluster", "Node-to-node mesh. Must be published on every gateway Service (meshPort)."],
                 ["443/TCP", "Outbound", "gRPC to the Privilege control plane."],
                 ["443/TCP", "Outbound", "HTTPS to auth.pingone.com for sign-in."],
               ]}
@@ -481,14 +502,14 @@ oidc:
             <TableBlock
               headers={["Value", "Set on", "Why"]}
               rows={[
-                ["loadBalancer.enabled, loadBalancer.peers[]", "Gateway 1", "Turns on the load balancer and lists the other gateways."],
-                ["loadBalancer.ownParked / peers[].parked", "Gateway 1", "Takes a gateway out of rotation for a test without removing it."],
-                ["loadBalancer.failTimeout (600s)", "Gateway 1", "How long a failed gateway is held out. With 10s, clients were bounced back and signed in twice."],
-                ["meshPort: 8690", "Both", "Publishes the mesh port on the Service so the peer can dial it."],
-                ["gatewayHostname", "Gateway 2", "The address a gateway advertises to its peer: its in-cluster Service name. Left in place from the two-cluster layout; whether it is still needed is untested."],
-                ["hostAliases", "Gateway 2", "Points the public hostname at gateway 1's Service from inside gateway 2. Same: left in place, untested."],
-                ["oidc.serverUrl", "Both", "The public URL on both. TLS follows this matching the certificate, so gateway 2 serves plain HTTP and the load balancer bridges to it."],
-                ["extraContainers", "Both", "Sidecar MCP servers. Catalog apps expect their backend on the localhost of whichever pod takes the call, so both gateways need the same list."],
+                ["loadBalancer.enabled, loadBalancer.peers[]", "mcpgw-ct-new1", "Turns on the load balancer and lists the other nodes. The order sets the hash positions: add a new node at the end."],
+                ["loadBalancer.ownParked / peers[].parked", "mcpgw-ct-new1", "Takes a node out of rotation without removing it. A runtime park through the load balancer's socket is lost when its pods roll."],
+                ["loadBalancer.failTimeout (600s)", "mcpgw-ct-new1", "How long a failed node is held out. With 10s, clients were bounced back and signed in twice."],
+                ["meshPort: 8690", "Every node", "Publishes the mesh port on the Service so the other nodes can dial it."],
+                ["gatewayHostname", "Every node", "The address a node advertises to the others: its in-cluster Service name. Left empty it advertises the public host, which does not serve 8690, and the other nodes time out."],
+                ["hostPathSuffix", "mcpgw-ct-new1, mcpgw-ct-pool2", "Keeps two releases with the same name on one Kubernetes node from writing into one log and recordings directory."],
+                ["redis.urlSecret.name", "Every node", "Sets MCPGW_REDIS_URL from privilege-redis-url, so registrations are shared. A node that cannot reach Redis when it starts exits after 6 attempts."],
+                ["extraContainers", "Each node", "Sidecar MCP servers. Their apps expect the backend on the localhost of whichever pod takes the call; today the lists differ by node."],
               ]}
             />
 
@@ -529,8 +550,8 @@ Auth Mode         None`}
 <p>{" "} Current gateway builds discover tools by POSTing <code>initialize</code> to the registered path, and an <code>/sse</code> endpoint refuses that. The registered path is also the only client-facing path: a client calling <code>/mcp</code> on an app registered on <code>/sse</code> gets a bare <code>404</code>.</p>
             </Note>
 
-            <Note tone="warn" title={<>Never register an app a second time to test the other gateway</>}>
-<p>{" "} Changing an app&apos;s Mesh Cluster moves it off the gateway that had it. It does not copy it. One registration serves both gateways through the mesh.</p>
+            <Note tone="warn" title={<>Never register an app a second time to test another node</>}>
+<p>{" "} Changing an app&apos;s Mesh Cluster moves it off the cluster that had it. It does not copy it. One registration serves every node of the cluster.</p>
             </Note>
 
             <h3 className="pu-h3">Backend URL and client URL are different ends</h3>
@@ -604,7 +625,7 @@ Auth Mode         None`}
             </ul>
 
             <h3 className="pu-h3">Reading a denial</h3>
-            <CodeBlock title="Gateway log">
+            <CodeBlock title="Gateway log (mcpgw-ct-new1; for another node use its release and namespace, and read X-Served-By to know which)">
 {`kubectl logs -n ping-devops-curtismuir deployment/agentless-mcpgw -c log-tailer --tail=200 \\
   | grep -E 'identity resolved|policy denied'`}
             </CodeBlock>
@@ -630,23 +651,23 @@ Auth Mode         None`}
                 ],
                 [
                   "Unknown client page at /authorize",
-                  "The gateway restarted and forgot every registered client",
+                  "The client's registration was lost: Redis was down when it registered, or Redis lost its data",
                   "Our BFF re-registers by itself. Other clients must be removed and added again.",
                 ],
                 [
                   'LM Studio: "This client\'s registration has expired"',
-                  "Same cause, or the client now lands on the other gateway (one was parked, restarted or failed over)",
+                  "Same cause",
                   "Remove the entry from ~/.lmstudio/mcp.json, quit LM Studio, add it again and sign in.",
                 ],
                 [
                   "401 on /<app>/mcp straight after a successful sign-in",
-                  "The token came from one gateway and the call reached the other: pinning is broken",
-                  "Compare node= on the token and mcp lines of the mcpgw-lb log. Every path for one client must show the same node.",
+                  "The token came from one node and the call reached another: the client moved (a node was parked, restarted or failed over) or pinning is broken",
+                  "Compare node= on the token and mcp lines of the mcpgw-lb log. Every path for one client and app must show the same node. After a move the client signs in again.",
                 ],
                 [
                   "500 on /<app>/mcp while sign-in works",
-                  "Mesh link down: the client's gateway does not own the app and cannot reach the one that does",
-                  "Look for Error connecting to <node> in gateway 1's log. Check meshPort and gateway 2's advertised hostname.",
+                  "The app's backend is a sidecar (http://localhost:<port>) that the node taking the call does not run, or the backend Service is down",
+                  "Read X-Served-By, then that node's log: dial tcp [::1]:<port>: connect: connection refused means the sidecar is missing there. Run it on every node, or register the app on a Service backend.",
                 ],
                 [
                   "404 on /<app>/mcp once signed in",
@@ -659,7 +680,7 @@ Auth Mode         None`}
                   "Read the policy denied line in the gateway log (Policies section).",
                 ],
                 [
-                  "An app stops working on one gateway after a console edit",
+                  "An app stops working after a console edit",
                   "Its Mesh Cluster was changed, which moves the app",
                   "Set the Mesh Cluster back.",
                 ],
@@ -667,6 +688,11 @@ Auth Mode         None`}
                   "Error finding next hop to <cluster>. Cluster not found",
                   "The app's Mesh Cluster names a gateway that no longer exists",
                   "Set it to a live cluster.",
+                ],
+                [
+                  "503 node=<NOSRV> from the shared URL while every node is up",
+                  "After a load-balancer roll or a node restart, a node waits out about 10 minutes of health checks before it takes traffic again",
+                  "Wait, or promote each node: echo \"set server gateways/<node> health up\" | nc 127.0.0.1 9999 in each mcpgw-lb pod. Do not restart a node to fix it: that resets the wait.",
                 ],
                 [
                   "MCP client hangs forever",
@@ -707,21 +733,23 @@ Auth Mode         None`}
               <KvList items={[
                 { label: "Public gateway host", value: "mcpgw.ai-demo.ping-devops.com", mono: true },
                 { label: "Client URL", value: "https://mcpgw.ai-demo.ping-devops.com/<AppName>/mcp", mono: true },
-                { label: "Gateway 1", value: "Helm release agentless-mcpgw, namespace ping-devops-curtismuir, mesh cluster ai-demo-cmuir" },
-                { label: "Gateway 2", value: "Helm release agentless-mcpgw2, namespace ping-devops-cmuir, mesh cluster ai-demo-cmuir2" },
+                { label: "Mesh cluster", value: "ai-demo-cmuir (three nodes)", mono: true },
+                { label: "mcpgw-ct-new1", value: "Helm release agentless-mcpgw, namespace ping-devops-curtismuir" },
+                { label: "mcpgw-cm-pool1", value: "Helm release agentless-mcpgw-pingid, namespace ping-devops-cmuir" },
+                { label: "mcpgw-ct-pool2", value: "Helm release agentless-mcpgw-pingid, namespace ping-devops-curtismuir" },
                 { label: "Load balancer", value: "Deployment and Service mcpgw-lb, namespace ping-devops-curtismuir" },
-                { label: "Gateway image", value: "public.ecr.aws/s7q1z8z4/privilege-aigw", mono: true },
-                { label: "Gateway's PingOne tenant", value: "4cb38c18-691a-4201-a99d-b4b8842ca786 (AI Agent)", mono: true },
+                { label: "Shared Redis", value: "privilege-redis, namespace ping-devops-cmuir" },
+                { label: "Gateway image", value: "public.ecr.aws/s7q1z8z4/privilege-aigw (pinned by version tag)", mono: true },
+                { label: "Gateway's Privilege tenant", value: "5bfb4e12-8d71-4b81-8ef8-940b91728c05 (Pingid_Privillege)", mono: true },
               ]} />
             </Card>
 
             <Card tone="neutral" title="File locations">
               <KvList items={[
                 { label: "pingone-privgateway-helm-main/agentless/agentless-mcpgw/", value: "The gateway Helm chart, including the load balancer template" },
-                { label: "pingone-privgateway-helm-main/agentless/gateway1-lb.values.yaml", value: "Gateway 1 overlay: load balancer and mesh port (no secrets)" },
-                { label: "pingone-privgateway-helm-main/agentless/gateway2-mesh.values.yaml", value: "Gateway 2 overlay: mesh settings (no secrets)" },
-                { label: "pingone-privgateway-helm-main/agentless/sidecars.values.yaml", value: "Every sidecar MCP server in gateway 1's pod" },
-                { label: "privilege/GATEWAY-LOAD-BALANCER.md", value: "Two-gateway design, evidence, runbook and failover drill" },
+                { label: "pingone-privgateway-helm-main/agentless/gateway1-lb.values.yaml", value: "mcpgw-ct-new1's overlay: load balancer, mesh port and image tag (no secrets). pool1 and pool2 have no overlay; their settings live in the Helm releases." },
+                { label: "pingone-privgateway-helm-main/agentless/sidecars.values.yaml", value: "The sidecar MCP servers in mcpgw-ct-new1's pod" },
+                { label: "privilege/GATEWAY-LOAD-BALANCER.md", value: "The gateway pool: layout, operation and open questions, plus the two-gateway history and its evidence" },
                 { label: "privilege/GATEWAY-REGISTERING-AN-MCP-SERVER.md", value: "Registering an MCP server, with the test record" },
                 { label: "privilege/GATEWAY-CONNECTING-AN-MCP-CLIENT.md", value: "How a client discovers, registers and signs in" },
                 { label: "privilege/GATEWAY-READING-GATEWAY-ERRORS.md", value: "What each status code means and the log line behind it" },

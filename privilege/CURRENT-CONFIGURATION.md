@@ -11,10 +11,10 @@
 > "PingOne Privilege" app `1bd04cae…`; consumers hold `5bfb4e12` keys. Client ids below that name an older tenant are history.
 > Record of the move: `~/Development/HANDOFF-2026-11-24-finish-move-to-5bfb4e12.md`, `STANDALONE-COORDINATION.md` (2026-11-24/25).
 
-Verified 2026-09-08. **Update 2026-10-04: there are now two gateway nodes of one mesh cluster
-(`ai-demo-cmuir`) behind a load balancer, gateway 1 in `ping-devops-curtismuir` and gateway 2 in
-`ping-devops-cmuir`. The table below describes gateway 1; see
-[GATEWAY-LOAD-BALANCER.md](GATEWAY-LOAD-BALANCER.md) section 00 for the current layout.**
+Verified 2026-09-08. **Update 2026-12-05: three gateway nodes of one mesh cluster (`ai-demo-cmuir`) sit
+behind the load balancer: `mcpgw-ct-new1` (release `agentless-mcpgw`), `mcpgw-cm-pool1` and `mcpgw-ct-pool2`.
+Gateway 2 (`agentless-mcpgw2`) was uninstalled on 2026-12-05. The table below describes new1's release; see
+[GATEWAY-LOAD-BALANCER.md](GATEWAY-LOAD-BALANCER.md) section A for the current layout.**
 
 > **Update 2026-11-18: the LOCAL console tenant UUID changed.** The Privilege desktop app
 > was re-enrolled; the live tenant is now `4cb38c18-691a-4201-a99d-b4b8842ca786`
