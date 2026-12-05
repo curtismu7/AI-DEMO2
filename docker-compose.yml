@@ -2206,7 +2206,10 @@ services:
     # 2026-11-28: bumped to v1.261127 (sha256:7c137221…), what every hosted gateway runs. Not started or tested here:
     # the local Docker gateway was dropped 2026-11-23 and its stack is stopped. Roll back by restoring the v1.261120
     # digest sha256:2733e78749e2d08710bae1b58e147f36204949f96d802f4606a72e7e9c3142e0.
-    image: public.ecr.aws/s7q1z8z4/privilege-aigw@sha256:7c137221ee2e7a5c8787d7accee62adc1e14fc317f929aba6ced6d0d063d50a3
+    # 2026-12-05: bumped to v1.261204 (sha256:1630a79e…, the same image as the `latest` tag that day), what every hosted
+    # gateway runs. Not started or tested here (stack stopped). Roll back by restoring the v1.261127 digest
+    # sha256:7c137221ee2e7a5c8787d7accee62adc1e14fc317f929aba6ced6d0d063d50a3.
+    image: public.ecr.aws/s7q1z8z4/privilege-aigw@sha256:1630a79e1320c00abfb078c54d2b97303678f4640886d161360085509b3dcca6
     pull_policy: always
     container_name: ai-demo-ping-mcpgw
     # AGENTLESS (self-hosted frontend) MODE — see privilege/PRIVILEGE-MCP.md.

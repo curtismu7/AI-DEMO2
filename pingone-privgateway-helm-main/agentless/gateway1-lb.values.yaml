@@ -94,9 +94,9 @@ opensearch:
       cpu: 25m
 
 # Pin the gateway image to a version tag, never the floating `latest` (it only refreshes on pod recreation, so what
-# runs would depend on when a pod last restarted). The pool gateways have their own releases. v1.261203 is what every hosted gateway runs since 2026-12-03 (the
+# runs would depend on when a pod last restarted). The pool gateways have their own releases. v1.261204 is what every hosted gateway runs since 2026-12-05 (the
 # newest tag then; `latest` matched none of the recent tags, so never use it); the NYL builds (v1.261112-NYL*) are no
 # longer used for the shared gateways. Raise this tag together with the live release: a `helm upgrade` from this file
 # would otherwise downgrade a gateway that was upgraded by hand.
 image:
-  tag: v1.261203
+  tag: v1.261204
