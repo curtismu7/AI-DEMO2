@@ -710,11 +710,6 @@ Auth Mode         None`}
                   "Nothing.",
                 ],
                 [
-                  "helm upgrade fails with conflict with kubectl-client-side-apply",
-                  "Helm 4 applies server-side and the object was first created with kubectl apply",
-                  "Add --force-conflicts.",
-                ],
-                [
                   "Sidecars disappear after a helm upgrade",
                   "The upgrade used a stale .tgz, or a values file that did not restate every sidecar",
                   "Upgrade from the chart source directory with the full sidecar values file.",
