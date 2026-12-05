@@ -31,10 +31,10 @@
 #
 # The Agent Privilege is NOT deployed here — it is a manual Helm install
 # (pingone-privgateway-helm-main/agentless). Gateway 1 and the mcpgw-lb load
-# balancer are in ping-devops-curtismuir; gateway 2 (release agentless-mcpgw2)
-# is in ping-devops-cmuir, the same namespace as this app; the two are nodes of one
-# mesh cluster. Deploys leave them alone, and se-undeploy skips Helm-managed resources
-# and gateway 2's sidecar secrets. Upgrades: ./run-pingaws.sh gateways.
+# balancer are in ping-devops-curtismuir; a pool gateway (release agentless-mcpgw-pingid)
+# is in ping-devops-cmuir, the same namespace as this app (gateway 2, agentless-mcpgw2,
+# was uninstalled 2026-12-05). Deploys leave them alone, and se-undeploy skips Helm-managed
+# resources and the pool gateway's sidecar secrets. Gateway 1: ./run-pingaws.sh gateways.
 #
 # Equivalent low-level commands (still work):
 #   ./run-k8.sh se-all | se-build | se-deploy | se-status | se-undeploy
@@ -70,9 +70,9 @@ Usage:
   ./run-pingaws.sh update config    push .env / configmaps (no image rebuild)
   ./run-pingaws.sh update pingone   re-register OAuth redirect URIs for SE URL
   ./run-pingaws.sh gateways {secrets|upgrade [--apply]|status}
-                                    keep Privilege gateway 1 and 2 on the same sidecars and
-                                    secrets (scripts/se-gateways.sh; upgrade is a dry run
-                                    unless --apply)
+                                    upgrade Privilege gateway 1 with its sidecars and copy
+                                    the sidecar secrets (scripts/se-gateways.sh; upgrade is
+                                    a dry run unless --apply)
   ./run-pingaws.sh kubeconfig       install SE kubeconfig (scripts/install-se-kubeconfig.sh)
   ./run-pingaws.sh machine          show machine specs and which launcher fits
   ./run-pingaws.sh help

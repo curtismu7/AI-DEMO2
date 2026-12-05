@@ -1,24 +1,22 @@
 #!/usr/bin/env bash
-# se-gateways.sh — keep the two Agent Privilege nodes on the same sidecar list.
+# se-gateways.sh — upgrade gateway 1 with its sidecar list, and copy the sidecar secrets.
 #
-# Gateway 1 (release agentless-mcpgw, ping-devops-curtismuir) and gateway 2 (release
-# agentless-mcpgw2, ping-devops-cmuir) are two nodes of ONE mesh cluster, and a sidecar
-# app's backend is `localhost` in whichever pod takes the call. So both releases need
-# the same sidecars (sidecars.values.yaml) and the sidecars' secrets in both namespaces.
+# Gateway 1 (release agentless-mcpgw, ping-devops-curtismuir) runs the sidecar MCP servers
+# (sidecars.values.yaml). The pool gateway in ping-devops-cmuir (release agentless-mcpgw-pingid)
+# runs some of the same sidecars and reads the same secrets there, so `secrets` copies them.
+# Gateway 2 (release agentless-mcpgw2, ping-devops-cmuir) was uninstalled 2026-12-05.
 # See privilege/GATEWAY-LOAD-BALANCER.md section 00.
 #
 # Usage:
-#   scripts/se-gateways.sh secrets [--force]    copy sidecar secrets gateway 1 ns -> gateway 2 ns
-#   scripts/se-gateways.sh upgrade [--apply]    render-check both releases; --apply upgrades them
+#   scripts/se-gateways.sh secrets [--force]    copy sidecar secrets gateway 1 ns -> SECRETS_NS
+#   scripts/se-gateways.sh upgrade [--apply]    render-check the release(s); --apply upgrades them
 #   scripts/se-gateways.sh status               release revisions and pod readiness
 #
 # Without --apply, `upgrade` only runs `helm upgrade --dry-run` and checks the render.
 # `secrets` never overwrites an existing secret unless --force, and never prints a value.
-# Env: SE_KUBE_CONTEXT (default us), GW1_NS, GW2_NS, GW1_RELEASE, GW2_RELEASE, GW3_RELEASE.
-# A third node (release agentless-mcpgw3 in gateway 1's namespace, gateway3.values.yaml) is
-# upgraded and reported too once it is installed; before that it is simply absent.
-# Gateway 2 was uninstalled 2026-12-05; like gateway 3 it is upgraded and reported only while
-# its release exists. `secrets` still copies into GW2_NS, where pool1's sidecars read them.
+# Env: SE_KUBE_CONTEXT (default us), GW1_NS, SECRETS_NS (GW2_NS still accepted), GW1_RELEASE,
+# GW3_RELEASE. Another node (release agentless-mcpgw3 in gateway 1's namespace,
+# gateway3.values.yaml) is upgraded and reported too once it is installed; before that it is absent.
 
 set -euo pipefail
 
@@ -27,7 +25,7 @@ AG="$BASEDIR/pingone-privgateway-helm-main/agentless"
 CHART="$AG/agentless-mcpgw"   # the source dir, never the .tgz: the packaged chart goes stale
 CTX="${SE_KUBE_CONTEXT:-us}"
 GW1_NS="${GW1_NS:-ping-devops-curtismuir}"; GW1_REL="${GW1_RELEASE:-agentless-mcpgw}"
-GW2_NS="${GW2_NS:-ping-devops-cmuir}";      GW2_REL="${GW2_RELEASE:-agentless-mcpgw2}"
+SECRETS_NS="${SECRETS_NS:-${GW2_NS:-ping-devops-cmuir}}"
 # Gateway 3 shares gateway 1's namespace (chart nameOverride); it is handled only if installed.
 GW3_REL="${GW3_RELEASE:-agentless-mcpgw3}"
 # Present AND running: an upgrade would scale a Deployment someone set to 0 back up to 1.
@@ -35,8 +33,6 @@ gw3_installed() {
   helm --kube-context "$CTX" -n "$GW1_NS" status "$GW3_REL" >/dev/null 2>&1 || return 1
   [[ "$(kubectl --context "$CTX" -n "$GW1_NS" get deploy "$GW3_REL" -o jsonpath='{.spec.replicas}' 2>/dev/null)" != 0 ]]
 }
-# Gateway 2 is handled only while its release exists (uninstalled 2026-12-05).
-gw2_installed() { helm --kube-context "$CTX" -n "$GW2_NS" status "$GW2_REL" >/dev/null 2>&1; }
 SECRETS=(brave-secrets banking-rest-secrets pingone-mcp-secrets mcp-grafana-secrets ghcr-pull-secret ghcr-pull-curtismu7)
 
 # Sidecar containers the render must contain: read from the values file, so adding one
@@ -50,17 +46,17 @@ cmd_secrets() {
     if ! kubectl --context "$CTX" -n "$GW1_NS" get secret "$s" >/dev/null 2>&1; then
       echo "MISSING in $GW1_NS: $s (nothing to copy)" >&2; skipped=$((skipped+1)); continue
     fi
-    if [[ $force -eq 0 ]] && kubectl --context "$CTX" -n "$GW2_NS" get secret "$s" >/dev/null 2>&1; then
-      echo "kept     $s (already in $GW2_NS)"; continue
+    if [[ $force -eq 0 ]] && kubectl --context "$CTX" -n "$SECRETS_NS" get secret "$s" >/dev/null 2>&1; then
+      echo "kept     $s (already in $SECRETS_NS)"; continue
     fi
     # Strip server-set metadata so the object applies cleanly in the other namespace.
     kubectl --context "$CTX" -n "$GW1_NS" get secret "$s" -o json \
-      | python3 -c 'import json,sys; o=json.load(sys.stdin); m=o["metadata"]; o["metadata"]={"name":m["name"],"namespace":sys.argv[1]}; print(json.dumps(o))' "$GW2_NS" \
+      | python3 -c 'import json,sys; o=json.load(sys.stdin); m=o["metadata"]; o["metadata"]={"name":m["name"],"namespace":sys.argv[1]}; print(json.dumps(o))' "$SECRETS_NS" \
       | kubectl --context "$CTX" apply -f - >/dev/null
-    echo "copied   $s -> $GW2_NS"; n=$((n+1))
+    echo "copied   $s -> $SECRETS_NS"; n=$((n+1))
   done
   # A gateway reads these at pod start, so copying alone does not reach a running pod.
-  [[ $n -gt 0 ]] && echo "Copied $n. Run '$0 upgrade --apply' (or restart gateway 2) so its pod picks them up."
+  [[ $n -gt 0 ]] && echo "Copied $n. Restart the pool gateway in $SECRETS_NS so its pod picks them up."
   [[ $skipped -eq 0 ]] || { echo "$skipped secret(s) missing in $GW1_NS" >&2; return 1; }
 }
 
@@ -88,8 +84,6 @@ cmd_upgrade() {
   APPLY=0; [[ "${1:-}" == "--apply" ]] && APPLY=1
   # The extra nodes first: they are not carrying the apps while they restart.
   if gw3_installed; then upgrade_one "$GW1_NS" "$GW3_REL" -f "$AG/gateway3.values.yaml"; fi
-  # No landingPage override: gateway 2 serves its own home page (sidecars.values.yaml enables it).
-  if gw2_installed; then upgrade_one "$GW2_NS" "$GW2_REL" -f "$AG/gateway2-mesh.values.yaml"; fi
   upgrade_one "$GW1_NS" "$GW1_REL" -f "$AG/gateway1-lb.values.yaml"
   [[ $APPLY -eq 1 ]] || echo "Dry run only. Re-run with --apply to upgrade."
 }
@@ -97,7 +91,6 @@ cmd_upgrade() {
 cmd_status() {
   local ns rel app pair
   local pairs=("$GW1_NS $GW1_REL agentless-mcpgw")
-  if gw2_installed; then pairs+=("$GW2_NS $GW2_REL agentless-mcpgw"); fi
   if gw3_installed; then pairs+=("$GW1_NS $GW3_REL agentless-mcpgw3"); fi
   for pair in "${pairs[@]}"; do
     read -r ns rel app <<<"$pair"
