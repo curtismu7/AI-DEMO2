@@ -101,6 +101,7 @@ Each is a real incident. Add one line here when an agent makes a mistake worth n
 - **The SE/AWS nginx is a separate ConfigMap.** A route added to `k8s/02-configmap.yaml` also has to go in `k8s/aws/nginx-http-configmap.yaml`, and nginx only reloads on a pod restart (`kubectl rollout restart deploy/frontend`).
 - **A 200 is not proof it works — check the content.** Jaeger answered `200` with its HTML shell for API paths, so the trace view loaded and silently showed nothing. Assert content type or body shape, not just status.
 - **Fail closed.** A gate written as `=== 'DENY'` treats every other value as allow. Use allowlists, and trace every producer and consumer of a shared value. Checklist: [docs/SILENT_FAILURE_REVIEW_GUIDE.md](docs/SILENT_FAILURE_REVIEW_GUIDE.md).
+- **A PingFederate object rebuilt from a template loses what the template lacks.** `routeCTestAtm` was re-written without `selectionSettings`, so `resource=` token requests matched no token manager. Set resource URIs in the body and read them back in the "already in place" check.
 
 ## Knowledge bundles
 

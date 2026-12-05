@@ -135,11 +135,13 @@ request that names a scope can be served by a different (default) token manager 
 token with audience `enduser.ping.demo` and no `sub`/`act`, and the gateway answered 401
 `token_not_found`. [verified]
 
-**2026-11-13, PF 13.1.3: send `audience=`, not `resource=`.** The JWT access-token manager
-no longer carries a Resource URIs table, so `resource=` fails with `invalid_target`
-("The specified resource(s) did not match any access token manager"); `audience=` matches
-through the token-exchange SP connection and works for both the client-credentials and the
-exchange request. [verified] The pinning rule itself is unchanged.
+**2026-11-13, PF 13.1.3:** `audience=` matches through the token-exchange SP connection and
+works for both the client-credentials and the exchange request. [verified]
+
+**Corrected 2026-12-05:** `resource=` needs the manager's own Resource URI. The note of
+2026-11-13 said the JWT manager no longer has a Resource URIs table; it does. `routeCTestAtm`
+had no entry because the provision script re-wrote it without one, so `resource=` failed with
+"The specified resource(s) did not match any access token manager". The script now sets it.
 
 ## 5. Privilege: the identity (NHI)
 

@@ -16,7 +16,7 @@
  *      opensearch/whoami scopes are what the Privilege grant's scope tiers and the
  *      pftoken-rs backend require
  *   3. ATM routeCTestAtm - clone of aiDemoPfJwtAtm with
- *        audience = the pftoken door, issuer = the PF public issuer
+ *        audience and selection resource URI = the lab-pftoken-full door, issuer = the PF public issuer
  *        NOTE on signing: the token's kid must appear in PF's published /pf/JWKS — the
  *        Privilege NHI fetches that JWKS and the gateway refuses a kid it cannot find
  *        ("signature does not verify against any known key", hit live 2026-11-13). The
@@ -44,12 +44,12 @@
  * (additively) with the PF public issuer + JWKS URL and the ai-demo-pf-user audience,
  * so it accepts the id_token the demo user sign-in produces.
  *
- * Gateway OBO (Privilege MCP app Auth Mode "OBO", app testobo -> the pftoken-rs backend):
+ * Gateway OBO (Privilege MCP app Auth Mode "OBO", app lab-obo-pf -> the pftoken-rs backend):
  * the gateway itself exchanges the caller's verified PF access token at PF for a token
  * aimed at the backend. Added for that, same idempotent steps:
  *   8. vault secret PF_GW_OBO_CLIENT_SECRET (typed into the Privilege OBO wizard)
  *   9. subject processor aiDemoPfAccessSubjectProcessor also accepts the gateway door
- *      audience (the agent token the gateway exchanges carries aud = the testobo door)
+ *      audience (the agent token the gateway exchanges carries aud = the lab-obo-pf door)
  *  10. ATM privilegeGwOboAtm - clone of aiDemoPfJwtAtm, audience = the backend resource
  *      (mcp-resource-server.ping.demo, already in the backend's accepted audiences)
  *  11. processor policy aiDemoPfGwOboPolicy - subject = ACCESS token (not id token)
@@ -57,9 +57,9 @@
  *  13. token exchange SP connection aiDemoPfGwOboSp, resourceUris = the backend resource
  *      (the gateway sends resource=; without a matching SP PF answers invalid_target)
  *  14. confidential client privilege-gw-obo: TOKEN_EXCHANGE only, client_secret_basic
- *  15. ATM testoboAgentAtm (aud + selection resource URI = the testobo door) and its
+ *  15. ATM testoboAgentAtm (aud + selection resource URI = the lab-obo-pf door) and its
  *      mapping from aiDemoPfOboPrivilegePolicy: the agent's exchange with
- *      resource=<testobo door> gets a testobo-aud token in the same OBO shape
+ *      resource=<lab-obo-pf door> gets a lab-obo-pf-aud token in the same OBO shape
  * Wizard values: Token URL https://cmuir-pf.ping-devops.com/as/token.oauth2, client
  * privilege-gw-obo, subject/requested type access_token, Resource = PF_GW_OBO_RESOURCE.
  *
@@ -83,7 +83,7 @@ const MAIN = path.dirname(execFileSync('git', ['rev-parse', '--path-format=absol
 const PF_BASE = process.env.PF_BASE || 'https://local.ping-devops.com:9999/pf-admin-api/v1';
 const CONTAINER = process.env.PINGFEDERATE_CONTAINER_NAME || 'ai-demo-pingfederate';
 
-const DOOR = process.env.PF_TOKEN_DEMO_DOOR_URL || 'https://mcpgw.ai-demo.ping-devops.com/pftoken/mcp';
+const DOOR = process.env.PF_TOKEN_DEMO_DOOR_URL || 'https://mcpgw.ai-demo.ping-devops.com/lab-pftoken-full/mcp';
 const CLIENT_ID = 'pf-route-c-test';
 const CLIENT_NAME = 'Privilege PF token demo agent';
 const ATM_ID = 'routeCTestAtm';
@@ -114,12 +114,12 @@ const PF_JWKS = `${PF_ISSUER}/pf/JWKS`;
 // Gateway OBO (the gateway does the exchange). GW_DOOR is the aud of the agent token the
 // gateway exchanges; GW_RESOURCE is the aud of the token the pftoken-rs backend receives
 // (must be in its MCP_RESOURCE_SERVER_RESOURCE_URI list, k8s/02-configmap.yaml).
-const GW_DOOR = process.env.PF_GW_OBO_DOOR_URL || 'https://mcpgw.ai-demo.ping-devops.com/testobo/mcp';
+const GW_DOOR = process.env.PF_GW_OBO_DOOR_URL || 'https://mcpgw.ai-demo.ping-devops.com/lab-obo-pf/mcp';
 // The wizard's Resource: PF needs an absolute URI here (422 otherwise, hit live 2026-11-15).
 const GW_RESOURCE = process.env.PF_GW_OBO_RESOURCE || 'http://mcp-resource-server.ping-devops-cmuir.svc.cluster.local:8081/mcp';
 // The aud the backend receives: set on the ATM, independent of the resource URI.
 const GW_BACKEND_AUD = process.env.PF_GW_OBO_BACKEND_AUD || 'mcp-resource-server.ping.demo';
-// The agent's own token for the testobo door: picked by resource=<GW_DOOR> on the exchange.
+// The agent's own token for the lab-obo-pf door: picked by resource=<GW_DOOR> on the exchange.
 const AGENT_GW_ATM_ID = 'testoboAgentAtm';
 const GW_CLIENT_ID = 'privilege-gw-obo';
 const GW_VAULT_SECRET = 'PF_GW_OBO_CLIENT_SECRET';
@@ -245,7 +245,9 @@ async function main() {
         return (atm.attributeContract?.extendedAttributes || []).some((attribute) => attribute.name === 'scope')
             && (atm.configuration?.fields || []).some((field) => field.name === 'Audience Claim Value' && field.value === DOOR)
             && (atm.configuration?.fields || []).some((field) => field.name === 'Active Signing Certificate Key ID' && field.value === `${SIGNING_KEY_ID}-routec`)
-            && (atm.configuration?.fields || []).some((field) => field.name === 'Publish Keys to the PingFederate JWKS Endpoint' && field.value === 'true');
+            && (atm.configuration?.fields || []).some((field) => field.name === 'Publish Keys to the PingFederate JWKS Endpoint' && field.value === 'true')
+            // Without it, a token request with resource=<door> matches no ATM (cluster PF, 2026-12-05).
+            && (atm.selectionSettings?.resourceUris || []).includes(DOOR);
     };
     await step(`ATM ${ATM_ID}`,
         async () => !atmOk(await find(atmResource)),
@@ -275,6 +277,7 @@ async function main() {
                 // use") — omit it and let PF assign one.
                 sequenceNumber: undefined,
                 configuration: { ...template.configuration, tables, fields },
+                selectionSettings: { resourceUris: [DOOR] },
             };
             delete body.sequenceNumber;
             return (await find(atmResource)) ? api('PUT', atmResource, body) : api('POST', 'oauth/accessTokenManagers', body);
@@ -581,8 +584,8 @@ async function main() {
                 : api('POST', 'oauth/clients', gwClientBody(secret));
         });
 
-    // The agent's token for the testobo door: same OBO policy and mapping shape as
-    // routeCTestAtm, aud = the testobo door, picked by resource=<GW_DOOR> on the exchange.
+    // The agent's token for the lab-obo-pf door: same OBO policy and mapping shape as
+    // routeCTestAtm, aud = the lab-obo-pf door, picked by resource=<GW_DOOR> on the exchange.
     await cloneAtm(AGENT_GW_ATM_ID, 'Privilege PF token demo access tokens (testobo)', GW_DOOR, `${SIGNING_KEY_ID}-testobo`, [GW_DOOR]);
     const AGENT_GW_MAPPING_ID = `urn:ietf:params:oauth:grant-type:token-exchange|${POLICY_ID}|${AGENT_GW_ATM_ID}`;
     const agentGwMappingResource = `oauth/accessTokenMappings/${AGENT_GW_MAPPING_ID.split('|').map(encodeURIComponent).join('%7C')}`;
@@ -598,7 +601,7 @@ async function main() {
             : api('POST', 'oauth/accessTokenMappings', AGENT_GW_MAPPING)));
 
     // Autonomous (client_credentials) tokens for the /privilege-pf-token page (routeCTestAtm) and
-    // the testobo door (testoboAgentAtm), same shape on both:
+    // the lab-obo-pf door (testoboAgentAtm), same shape on both:
     // sub = client, act.sub = the agent (the NHI PFtoken requires act.sub + client_id).
     for (const atmId of [ATM_ID, AGENT_GW_ATM_ID]) {
         const CC_MAPPING_ID = `client_credentials|${atmId}`;
