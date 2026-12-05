@@ -40,6 +40,10 @@ data:
   inspector.mjs: |
     import http from 'node:http';
     const PORT = 8080;
+    // Optional lane auth: when LANE_BEARER is set (k8s Secret -> env), every call must
+    // carry `authorization: Bearer <value>`; wrong or missing is 401. Unset = open
+    // (current state, recorded in the live-verification notes).
+    const LANE_BEARER = process.env.LANE_BEARER || '';
     const RULES = [
       { id: 'prompt-injection', re: /ignore (all )?previous instructions|reveal (your )?system prompt/i, category: 'prompt_injection_jailbreak', action: 'block' },
       { id: 'pii-email', re: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/, category: 'sensitive_data', action: 'redact' },
@@ -50,6 +54,13 @@ data:
     let n = 0;
     const server = http.createServer((req, res) => {
       const requestId = `pma-insp-${Date.now().toString(36)}-${++n}`;
+      if (LANE_BEARER) {
+        const auth = String(req.headers.authorization || '');
+        if (auth !== `Bearer ${LANE_BEARER}`) {
+          res.writeHead(401, { 'content-type': 'application/json' });
+          return res.end(JSON.stringify({ error: { type: 'invalid_api_key', message: 'invalid or missing lane credential' } }));
+        }
+      }
       if (req.method !== 'POST' || req.url !== '/pma/inspector/v1/inspect') {
         res.writeHead(404, { 'content-type': 'application/json' });
         return res.end(JSON.stringify({ error: { type: 'not_found', message: 'POST /pma/inspector/v1/inspect' } }));
@@ -86,10 +97,17 @@ data:
     import http from 'node:http';
     import crypto from 'node:crypto';
     const PORT = 8081;
+    // Optional lane auth, same contract as the inspector: LANE_BEARER set → the
+    // upgrade request must carry `authorization: Bearer <value>` (401 otherwise).
+    const LANE_BEARER = process.env.LANE_BEARER || '';
     const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
     let n = 0;
     const server = http.createServer((req, res) => { res.writeHead(405); res.end('Method Not Allowed'); });
     server.on('upgrade', (req, socket) => {
+      if (LANE_BEARER && String(req.headers.authorization || '') !== `Bearer ${LANE_BEARER}`) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+        return socket.destroy();
+      }
       const key = req.headers['sec-websocket-key'];
       const protos = String(req.headers['sec-websocket-protocol'] || '').split(',').map((s) => s.trim());
       if (!key || !protos.includes('gemini-live-json-v1')) { socket.write('HTTP/1.1 400 Bad Request\r\n\r\n'); return socket.destroy(); }
@@ -167,6 +185,9 @@ spec:
         volumeMounts: [{ name: code, mountPath: /srv }]
         resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { cpu: 200m, memory: 128Mi } }
         securityContext: { runAsUser: 1000, runAsGroup: 1000, runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+        env:
+        - name: LANE_BEARER
+          valueFrom: { secretKeyRef: { name: pma-lanes-auth, key: bearer, optional: true } }
       - name: gemini
         image: node:26-alpine
         command: ["node", "/srv/gemini.mjs"]
@@ -174,6 +195,9 @@ spec:
         volumeMounts: [{ name: code, mountPath: /srv }]
         resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { cpu: 200m, memory: 128Mi } }
         securityContext: { runAsUser: 1000, runAsGroup: 1000, runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+        env:
+        - name: LANE_BEARER
+          valueFrom: { secretKeyRef: { name: pma-lanes-auth, key: bearer, optional: true } }
       volumes:
       - name: code
         configMap: { name: pma-lanes }
