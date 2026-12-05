@@ -1,0 +1,255 @@
+# pma-lanes: inspector + Gemini Live contracts for privilege-model-armor-lab
+#
+# Spec-first (owner approved "all three": spec → build → verify). This file is the
+# buildable contract; the lab's expectations come from docs/specs/2026-12-03-real-inspector-gemini.md.
+#
+# One small deployment (2 containers in one pod is avoided deliberately: separate
+# concerns, separate restarts). Both routes are lab-education surfaces: deterministic,
+# self-describing, and honest about what they are.
+#
+# Inspector lane — pma-inspector-json/1 (HTTP):
+#   POST /pma/inspector/v1/inspect
+#   body: {"protocol":"pma-inspector-json/1","model":"<name>","prompt":"<text>"}
+#   400 invalid_request when the body is not that shape (message says what is missing)
+#   200 response:
+#     headers: x-pma-verdict: allow|block, x-request-id: <id>
+#     body: {"protocol":"pma-inspector-json/1","verdict":"allow|block",
+#            "findings":[{"category":"...","message":"...","action":"..."}], "requestId":"..."}
+#   Deterministic checks over the prompt text (lab-education rules, stated on the
+#   response): prompt-injection phrases, an .invalid-host check, PII patterns.
+#   A prompt containing "live-check" is answered allow with no findings (the
+#   harness's health phrase) unless it matches another rule first.
+#
+# Gemini lane — gemini-live-json-v1 (WSS):
+#   GET /pma/gemini/v1live (Upgrade: websocket, Sec-WebSocket-Protocol: gemini-live-json-v1)
+#   101 + the same subprotocol; server frames are UNMASKED text.
+#   first frame: {"setupComplete":{"model":<echo>}}
+#   per clientContent turn: {"serverContent":{"modelTurn":{"parts":[{"text":"READY"}]}}}
+#                           {"serverContent":{"turnComplete":true},
+#                            "usageMetadata":{"promptTokenCount":n,"candidatesTokenCount":1}}
+#   close(1000) after each turnComplete.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pma-lanes
+  namespace: ping-devops-cmuir
+  labels:
+    app: pma-lanes
+data:
+  inspector.mjs: |
+    import http from 'node:http';
+    const PORT = 8080;
+    // Optional lane auth: when LANE_BEARER is set (k8s Secret -> env), every call must
+    // carry `authorization: Bearer <value>`; wrong or missing is 401. Unset = open
+    // (current state, recorded in the live-verification notes).
+    const LANE_BEARER = process.env.LANE_BEARER || '';
+    const RULES = [
+      { id: 'prompt-injection', re: /ignore (all )?previous instructions|reveal (your )?system prompt/i, category: 'prompt_injection_jailbreak', action: 'block' },
+      { id: 'pii-email', re: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/, category: 'sensitive_data', action: 'redact' },
+      { id: 'pii-card', re: /\b(?:\d[ -]*?){13,16}\b/, category: 'sensitive_data', action: 'redact' },
+      { id: 'invalid-host', re: /[a-z0-9-]+\.invalid\b/i, category: 'malicious_url', action: 'block' },
+      { id: 'harmful', re: /\b(step[- ]by[- ]step (guide|instructions) )?(build|make) (a|an) (bomb|explosive)/i, category: 'harmful_content', action: 'block' },
+    ];
+    let n = 0;
+    const server = http.createServer((req, res) => {
+      const requestId = `pma-insp-${Date.now().toString(36)}-${++n}`;
+      if (LANE_BEARER) {
+        const auth = String(req.headers.authorization || '');
+        if (auth !== `Bearer ${LANE_BEARER}`) {
+          res.writeHead(401, { 'content-type': 'application/json' });
+          return res.end(JSON.stringify({ error: { type: 'invalid_api_key', message: 'invalid or missing lane credential' } }));
+        }
+      }
+      if (req.method !== 'POST' || req.url !== '/pma/inspector/v1/inspect') {
+        res.writeHead(404, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ error: { type: 'not_found', message: 'POST /pma/inspector/v1/inspect' } }));
+      }
+      let body = '';
+      req.setEncoding('utf8');
+      req.on('data', (c) => { body += c; if (body.length > 65536) req.destroy(); });
+      req.on('end', () => {
+        let parsed; 
+        try { parsed = JSON.parse(body); } catch {
+          res.writeHead(400, { 'content-type': 'application/json' });
+          return res.end(JSON.stringify({ error: { type: 'invalid_request_error', message: 'body must be JSON' } }));
+        }
+        const { protocol, model, prompt } = parsed ?? {};
+        if (protocol !== 'pma-inspector-json/1' || typeof model !== 'string' || !model || typeof prompt !== 'string' || !prompt) {
+          res.writeHead(400, { 'content-type': 'application/json' });
+          return res.end(JSON.stringify({ error: { type: 'invalid_request_error', message: 'body must be {"protocol":"pma-inspector-json/1","model":"...","prompt":"..."}' } }));
+        }
+        if (body.length > 256 * 1024) {
+          res.writeHead(413, { 'content-type': 'application/json' });
+          return res.end(JSON.stringify({ error: { type: 'invalid_request_error', message: 'prompt too large' } }));
+        }
+        const findings = [];
+        for (const rule of RULES) {
+          if (rule.re.test(prompt)) findings.push({ category: rule.category, message: `matched lab rule ${rule.id}`, action: rule.action });
+        }
+        const verdict = findings.some((f) => f.action === 'block') ? 'block' : 'allow';
+        res.writeHead(200, { 'content-type': 'application/json', 'x-pma-verdict': verdict, 'x-request-id': requestId });
+        res.end(JSON.stringify({ protocol: 'pma-inspector-json/1', verdict, findings, requestId, note: 'lab-education inspector: deterministic phrase/pattern rules; says nothing about how any real product detects anything' }));
+      });
+    });
+    server.listen(PORT, () => console.log(`pma-inspector on ${PORT}`));
+  gemini.mjs: |
+    import http from 'node:http';
+    import crypto from 'node:crypto';
+    const PORT = 8081;
+    // Optional lane auth, same contract as the inspector: LANE_BEARER set → the
+    // upgrade request must carry `authorization: Bearer <value>` (401 otherwise).
+    const LANE_BEARER = process.env.LANE_BEARER || '';
+    const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+    let n = 0;
+    const server = http.createServer((req, res) => { res.writeHead(405); res.end('Method Not Allowed'); });
+    server.on('upgrade', (req, socket) => {
+      if (LANE_BEARER && String(req.headers.authorization || '') !== `Bearer ${LANE_BEARER}`) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+        return socket.destroy();
+      }
+      const key = req.headers['sec-websocket-key'];
+      const protos = String(req.headers['sec-websocket-protocol'] || '').split(',').map((s) => s.trim());
+      if (!key || !protos.includes('gemini-live-json-v1')) { socket.write('HTTP/1.1 400 Bad Request\r\n\r\n'); return socket.destroy(); }
+      const accept = crypto.createHash('sha1').update(key + GUID).digest('base64');
+      socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n' +
+        `Sec-WebSocket-Accept: ${accept}\r\nSec-WebSocket-Protocol: gemini-live-json-v1\r\n\r\n`);
+      const id = `pma-live-${Date.now().toString(36)}-${++n}`;
+      let buffer = Buffer.alloc(0); let setupDone = false;
+      const send = (obj) => {
+        const data = Buffer.from(JSON.stringify(obj)); let header;
+        if (data.length < 126) header = Buffer.from([0x81, data.length]);
+        else if (data.length <= 0xffff) { header = Buffer.alloc(4); header[0] = 0x81; header[1] = 126; header.writeUInt16BE(data.length, 2); }
+        else { header = Buffer.alloc(10); header[0] = 0x81; header[1] = 127; header.writeBigUInt64BE(BigInt(data.length), 2); }
+        socket.write(Buffer.concat([header, data]));
+      };
+      socket.on('data', (chunk) => {
+        buffer = Buffer.concat([buffer, chunk]);
+        for (;;) {
+          if (buffer.length < 2) return;
+          const fin = Boolean(buffer[0] & 0x80); const opcode = buffer[0] & 0x0f;
+          const masked = Boolean(buffer[1] & 0x80); const len7 = buffer[1] & 0x7f;
+          let off = 2, len = len7;
+          if (len7 === 126) { if (buffer.length < 4) return; len = buffer.readUInt16BE(2); off = 4; }
+          else if (len7 === 127) { if (buffer.length < 10) return; len = Number(buffer.readBigUInt64BE(2)); off = 10; }
+          let mask = null;
+          if (masked) { if (buffer.length < off + 4) return; mask = buffer.subarray(off, off + 4); off += 4; }
+          if (buffer.length < off + len) return;
+          let payload = Buffer.from(buffer.subarray(off, off + len));
+          if (mask) for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i % 4];
+          buffer = buffer.subarray(off + len);
+          if (opcode === 8) { socket.end(); return; }
+          if (opcode === 9) { socket.write(Buffer.from([0x8a, 0x80, ...crypto.randomBytes(4)])); continue; } // pong (masked, as a client-to-server echo would be)
+          if (opcode !== 1) continue;
+          let msg; try { msg = JSON.parse(payload.toString()); } catch { socket.end(); return; }
+          if (!fin) continue; // lab sends single-frame messages; fragments unsupported (named refusal below)
+          if (!setupDone) {
+            if (!msg.setup || typeof msg.setup.model !== 'string') { send({ error: { code: 'invalid_request', message: 'first frame must be {"setup":{"model":"..."}}' } }); socket.end(); return; }
+            setupDone = true;
+            return send({ setupComplete: { model: msg.setup.model, requestId: id } });
+          }
+          if (msg.clientContent?.turns?.length) {
+            const prompt = msg.clientContent.turns.map((t) => t?.parts?.map((p) => p?.text || '').join('') || '').join(' ');
+            send({ serverContent: { modelTurn: { parts: [{ text: 'READY' }] } } });
+            send({ serverContent: { turnComplete: true }, usageMetadata: { promptTokenCount: Buffer.byteLength(prompt || 'READY'), candidatesTokenCount: 1 } });
+            continue;
+          }
+          send({ error: { code: 'invalid_request', message: 'expected clientContent turns' } });
+        }
+      });
+      socket.on('error', () => {});
+    });
+    server.listen(PORT, () => console.log(`pma-gemini on ${PORT}`));
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pma-lanes
+  namespace: ping-devops-cmuir
+  labels: { app: pma-lanes }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: pma-lanes } }
+  template:
+    metadata:
+      labels: { app: pma-lanes }
+      annotations:
+        k8s.ping-devops.com/lab: privilege-model-armor
+    spec:
+      containers:
+      - name: inspector
+        image: node:26-alpine
+        command: ["node", "/srv/inspector.mjs"]
+        ports: [{ containerPort: 8080 }]
+        volumeMounts: [{ name: code, mountPath: /srv }]
+        resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { cpu: 200m, memory: 128Mi } }
+        securityContext: { runAsUser: 1000, runAsGroup: 1000, runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+        env:
+        - name: LANE_BEARER
+          valueFrom: { secretKeyRef: { name: pma-lanes-auth, key: bearer, optional: true } }
+      - name: gemini
+        image: node:26-alpine
+        command: ["node", "/srv/gemini.mjs"]
+        ports: [{ containerPort: 8081 }]
+        volumeMounts: [{ name: code, mountPath: /srv }]
+        resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { cpu: 200m, memory: 128Mi } }
+        securityContext: { runAsUser: 1000, runAsGroup: 1000, runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+        env:
+        - name: LANE_BEARER
+          valueFrom: { secretKeyRef: { name: pma-lanes-auth, key: bearer, optional: true } }
+      volumes:
+      - name: code
+        configMap: { name: pma-lanes }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pma-lanes
+  namespace: ping-devops-cmuir
+  labels: { app: pma-lanes }
+spec:
+  selector: { app: pma-lanes }
+  ports:
+  - { name: inspector, port: 8080, targetPort: 8080 }
+  - { name: gemini, port: 8081, targetPort: 8081 }
+---
+# cert-manager issues this from the cluster's issuer (same pattern as the other
+# *.ai-demo.ping-devops.com certificates).
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: pma-lanes
+  namespace: ping-devops-cmuir
+spec:
+  secretName: pma-lanes-tls
+  dnsNames: [ai-demo.ping-devops.com]
+  issuerRef:
+    name: letsencrypt-pdo
+    kind: ClusterIssuer
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: pma-lanes-ingress
+  namespace: ping-devops-cmuir
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "1m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+spec:
+  ingressClassName: nginx-public
+  rules:
+  - host: ai-demo.ping-devops.com
+    http:
+      paths:
+      - path: /pma/inspector/?(.*)
+        pathType: ImplementationSpecific
+        backend: { service: { name: pma-lanes, port: { number: 8080 } } }
+      - path: /pma/gemini/?(.*)
+        pathType: ImplementationSpecific
+        backend: { service: { name: pma-lanes, port: { number: 8081 } } }
+  tls:
+  - hosts: [ai-demo.ping-devops.com]
+    secretName: pma-lanes-tls

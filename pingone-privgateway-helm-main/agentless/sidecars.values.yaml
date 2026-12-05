@@ -15,12 +15,6 @@
 #     -n ping-devops-curtismuir --reuse-values \
 #     -f pingone-privgateway-helm-main/agentless/sidecars.values.yaml
 #
-# Gateway 2 (release agentless-mcpgw2, ping-devops-cmuir) is a node of the same mesh
-# cluster and needs this same list, or sidecar apps fail on it with connection refused:
-#
-#   helm upgrade agentless-mcpgw2 <chart dir> -n ping-devops-cmuir --reuse-values \
-#     -f pingone-privgateway-helm-main/agentless/sidecars.values.yaml
-#
 # VERIFY THE RENDER FIRST — `helm get values` will happily report values a
 # stale template never consumed, so it is not proof:
 #

@@ -500,11 +500,11 @@ done
 # pingone-privgateway-helm-main/agentless — its ENV_PROXY_TOKEN is single-use
 # and ~2h-lived, so it must never ride along with a routine deploy. This script
 # installs nothing Privilege-related into $NS. Gateway 1 and mcpgw-lb are in
-# ping-devops-curtismuir; gateway 2 (release agentless-mcpgw2) was installed by
-# hand into ping-devops-cmuir, so it can be present in $NS: this deploy does not
-# touch it, and se-undeploy skips Helm-managed resources and its sidecar secrets.
-# Gateway 2 is a second node of gateway 1's mesh cluster; keep both on the same
-# sidecars and secrets with ./run-pingaws.sh gateways (scripts/se-gateways.sh).
+# ping-devops-curtismuir; a pool gateway (release agentless-mcpgw-pingid) was
+# installed by hand into ping-devops-cmuir, so it can be present in $NS: this deploy
+# does not touch it, and se-undeploy skips Helm-managed resources and its sidecar
+# secrets. (Gateway 2, release agentless-mcpgw2, was uninstalled 2026-12-05.)
+# Upgrade gateway 1 and copy the sidecar secrets with ./run-pingaws.sh gateways.
 
 if [[ -n "$K8S_NAMESPACE" ]]; then
   # Hostnames were derived before the configmap patch (search "Per-engineer

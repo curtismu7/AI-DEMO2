@@ -131,8 +131,8 @@ The SE cluster is shared. **Always undeploy when done** or publishing rights may
 ./run-pingaws.sh undeploy
 ```
 
-`undeploy` deletes only app resources. Privilege gateway 2 (release `agentless-mcpgw2`) lives in
-the same `ping-devops-cmuir` namespace and stays: it skips Helm-managed resources, anything named
+`undeploy` deletes only app resources. A Privilege pool gateway (release `agentless-mcpgw-pingid`) lives in
+the same `ping-devops-cmuir` namespace and stays (gateway 2, `agentless-mcpgw2`, was uninstalled 2026-12-05): it skips Helm-managed resources, anything named
 `agentless-mcpgw*`, and the gateway's sidecar secrets (`brave-secrets`, `banking-rest-secrets`,
 `pingone-mcp-secrets`, `mcp-grafana-secrets`, `ghcr-pull-secret`). Gateway 1 and the `mcpgw-lb`
 load balancer are in `ping-devops-curtismuir`, which `run-pingaws.sh` never touches. Keep the two
@@ -203,5 +203,5 @@ kubectl logs -n ping-devops-cmuir -l app=ai-demo --all-containers --prefix -f
 
 1. Verify `kubectl config get-contexts` shows `us` before running `se-deploy` / `se-all`.
 2. Never commit secrets (`.env`, kubeconfig tokens, PATs).
-3. Warn user to `./run-pingaws.sh undeploy` when demo session ends (gateway 2 stays, by design).
+3. Warn user to `./run-pingaws.sh undeploy` when demo session ends (the pool gateway stays, by design).
 4. If `se-all` hangs at build with no push output, check for `docker-ai` plugin first.

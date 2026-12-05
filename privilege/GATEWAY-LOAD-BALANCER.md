@@ -1,18 +1,196 @@
-# Agent Privilege: load balancer and second gateway
+# Agent Privilege: the gateway pool behind one URL
 
-Status: both gateways in rotation as two nodes of ONE mesh cluster (`ai-demo-cmuir`); one
-app registration serves both, and each node serves every app on its own. Both share one
-Redis (section 00b), so registered clients survive a gateway restart and are known to both
-gateways. A switch still costs the demo's Privilege page a fresh registration and sign-in
-(tested): the registry is shared, the tokens are not.
-Last updated 2026-10-04. **Section 00 below is the current layout.** It supersedes section 0
-(two clusters, forwarding over the mesh), which in turn superseded the parts of sections 1,
-5.3, 6 and 9 that say the gateways cannot mesh or that apps must be registered twice.
-Audience: engineers and SEs reviewing how we show "two gateways behind one URL".
+Status (2026-12-05): **three gateway nodes of one mesh cluster, `ai-demo-cmuir`, behind one HAProxy load
+balancer at `https://mcpgw.ai-demo.ping-devops.com`.** All three are enrolled to the Privilege tenant
+`5bfb4e12`, run `privilege-aigw:v1.261204`, and share one Redis for client registrations. Each node serves
+every app itself; nothing is forwarded between nodes. A client that moves to another node signs in again:
+registrations are shared, tokens are not.
+Last updated 2026-12-05. Part 1 (sections A to G) is the current state. Part 2, "History", keeps the dated
+record of the two-gateway era (2026-10-03 to 2026-12-05) unchanged, with its own section numbers (00, 00a,
+00b, 00c, 0, 1 to 11), because other files cite them; read it for the evidence, not for names or commands.
+Audience: engineers and SEs who run or explain the hosted gateways.
 Related: [CURRENT-CONFIGURATION.md](CURRENT-CONFIGURATION.md), [LESSONS-LEARNED.md](LESSONS-LEARNED.md),
-skill `.claude/skills/privilege-mcpgw-agent-k8s/SKILL.md`.
+[NAMING-CONVENTION.md](NAMING-CONVENTION.md) section 8 (node names), skill
+`.claude/skills/privilege-mcpgw-agent-k8s/SKILL.md`, and the per-node inventory in AI-DEMO-Standalone
+`docs/privilege-env-rebuild/GATEWAY-INVENTORY.md` (versions, Helm revisions, upgrade log).
 
-## 00. Current layout (2026-10-04): two nodes in one mesh cluster
+# Part 1: current state
+
+## A. What is deployed
+
+| Node | Helm release / Deployment | Namespace | Direct public host | Sidecar MCP servers in its pod |
+| --- | --- | --- | --- | --- |
+| `mcpgw-ct-new1` | `agentless-mcpgw` / `agentless-mcpgw` (the same release renders the load balancer) | `ping-devops-curtismuir` | none of its own: `mcpgw.ai-demo…` reaches it through the load balancer | 8: `mcp-brave`, `mcp-grafana`, `mcp-banking-rest`, `mcp-pingone`, `mcp-openapi-banking`, `mcp-promptguard`, `guardrail-probe`, `opensearch-mcp-server` |
+| `mcpgw-cm-pool1` | `agentless-mcpgw-pingid` | `ping-devops-cmuir` | `mcpgw-pingid.ai-demo.ping-devops.com` | 3: `mcp-banking-rest`, `mcp-openapi-banking`, `mcp-pingone` |
+| `mcpgw-ct-pool2` | `agentless-mcpgw-pingid` | `ping-devops-curtismuir` | `mcpgw-pingid3.ai-demo.ping-devops.com` | none |
+
+Every node pod also runs `log-tailer`, which ships the gateway's log lines to the `gateway-events` index of
+the OpenSearch in its own namespace. Every node:
+
+- advertises its in-cluster Service name as its `-hostname` (`gatewayHostname`, for example
+  `agentless-mcpgw-pingid.ping-devops-cmuir.svc.cluster.local`) and publishes the mesh port 8690 on its
+  Service (`meshPort`), so the nodes can dial each other;
+- reads `MCPGW_REDIS_URL` from the Secret `privilege-redis-url` in its own namespace (section D);
+- signs users in through the PingOne app `1bd04cae` "PingOne Privilege" of tenant `5bfb4e12`, which holds a
+  callback for each node host and the shared host.
+
+| Other piece | Where | Notes |
+| --- | --- | --- |
+| Load balancer `mcpgw-lb` | `ping-devops-curtismuir`, 2 pods, `haproxy:3.2-alpine` | Rendered by release `agentless-mcpgw` from `pingone-privgateway-helm-main/agentless/gateway1-lb.values.yaml` (`loadBalancer.*`). Backend names are the node names. |
+| Redis `privilege-redis` | `ping-devops-cmuir` | `privilege/redis-canary/redis.yaml`; 1 pod, 1Gi volume, append-only file. |
+| Console | Privilege tenant `5bfb4e12` | One mesh cluster, `ai-demo-cmuir`, with the three nodes. Every Agentic App is bound to it. |
+
+**Gone or parked.** Gateway 2 (release `agentless-mcpgw2`, the NYL build) and the parked spare
+`mcpgw-cm-spare1` (release `agentless-mcpgw-pingid2`), both in `ping-devops-cmuir` and both still on an old
+tenant, were uninstalled on 2026-12-05. The live load-balancer config keeps `mcpgw-cm-spare1` as a `disabled`
+server until the next upgrade of release `agentless-mcpgw` from an overlay without it. Gateway 3
+(`agentless-mcpgw3`, `mcpgw-ct-retired2`) is still installed in `ping-devops-curtismuir`, scaled to 0, on an
+old tenant. The old second cluster `ai-demo-cmuir2` was deleted on 2026-10-05.
+
+## B. How a request is served
+
+```text
+MCP client / browser
+        |  https://mcpgw.ai-demo.ping-devops.com/<App>/...
+        v
+nginx-public ingress (ping-devops-curtismuir)
+        |  Service mcpgw-lb :8623
+        v
+mcpgw-lb pods (x2, HAProxy)  -- consistent hash on client address + app
+        |                    |                     |
+        v                    v                     v
+mcpgw-ct-new1         mcpgw-cm-pool1         mcpgw-ct-pool2
+(all 8 sidecars)      (3 sidecars)           (no sidecars)
+        \____________ one mesh cluster ai-demo-cmuir, one Redis ____________/
+```
+
+- **Pinning.** `balance hash var(txn.pin)` with `hash-type consistent`; `txn.pin` is the client address
+  (`X-Forwarded-For`, set by the ingress, which overwrites any value the client sends) plus `|` plus the first
+  path segment, the app. One client's calls to one app stay on one node; one client's apps spread across
+  the nodes (section 00a-3).
+- **The sign-in callback.** `/callback` carries no app, so the authorize redirect gets the issuing node's name
+  appended to `state` (`<state>~mcpgw-cm-pool1`); HAProxy routes `/callback` by that tag and strips it.
+- **Which node answered.** Every response carries `X-Served-By: <node name>`.
+- **Health.** Each node is checked every 10 s; 2 failures take it out, 60 passes (about 10 minutes) bring it
+  back. Stream timeouts are 3600 s; connect timeout 3 s.
+- **Serving.** All three nodes are in one mesh cluster, so each serves every app itself and none forwards to
+  another (measured in the two-node layout, section 00). An app whose backend is a full in-cluster Service
+  name (for example `http://mcpdemo.ping-devops-cmuir.svc.cluster.local`) works on every node. An app whose
+  backend is `http://localhost:<port>` works only on a node whose pod runs that sidecar (section C).
+
+## C. What the pool gives, and what it does not
+
+| Property | State | Evidence |
+| --- | --- | --- |
+| One URL and one registration per app | Yes | An Agentic App is one tenant-wide object bound to one mesh cluster (section 5.5); all nodes are in it |
+| A node failure leaves the apps up | Yes for Service-backed apps; the clients of the failed node move to the others | Gateway 1 scaled to 0 on 2026-10-04: traffic moved within one 10 s sample (section 00) |
+| Registered clients survive a node restart or move | Yes, through Redis | Tested 2026-10-04 in both directions (section 00b) |
+| Signed-in sessions survive a move | **No.** Tokens are kept per node; the client registers and signs in again (about 20 s, often without a visible prompt) | Tested 2026-10-04 (section 00b) |
+| Door checks on each node | Pass on all three, 2026-12-05 (full door 18 tools, limited 7, blocked 403, bad key 401) | AI-DEMO-Standalone `GATEWAY-INVENTORY.md`, v1.261204 roll |
+| Sidecar-backed apps on every node | **No: the sidecar lists differ** (section A). pool2 runs none, pool1 runs three | See below |
+| Redis outage | Running nodes keep serving; a node that restarts during it exits after 6 attempts | Tested 2026-10-04 (section 00b) |
+
+**The sidecar gap.** The nodes' logs name apps with `localhost` backends: `brave` (`:8084`),
+`banking-openapi` (`:8080`) and one on `:8083` (the PingOne sidecar). On pool2 their tool discovery fails at
+start-up with `connect: connection refused` (logged at the 2026-12-05 13:24 UTC restart; new1 logs the same
+lines once at start-up, before its own sidecars are up). In the two-node layout a call that landed on a
+node without the sidecar answered `500 dial tcp [::1]:8084: connect: connection refused` (section 00). A
+client whose pin hashes such an app to pool2 (or to pool1, for the five sidecars it lacks) should therefore
+fail the same way. **That is inferred, not observed on the current pool.** Fixes, not yet chosen: run the same
+sidecar list on every pool node (`sidecars.values.yaml`, plus the sidecars' Secrets in each namespace), or
+register those apps on Service backends instead of `localhost`.
+
+## D. Shared Redis
+
+One Redis, `privilege-redis` in `ping-devops-cmuir`, is every node's token store; each node reads the URL
+`redis://:<password>@privilege-redis.ping-devops-cmuir.svc.cluster.local:6379/0` from the Secret
+`privilege-redis-url` (key `url`) in its own namespace, through the chart value `redis.urlSecret.name`. It
+holds registered clients, not the clients' tokens. It is not a documented Ping feature. Rules: never restart a
+node while Redis is down (it exits after 6 attempts); restarting Redis itself is safe with its volume. Check
+a node with its log line `Redis token store connected on attempt 1/6`. Set-up from scratch, failure table and
+rotation order: section 00b (its commands name the deleted gateway 2; use the releases in section A).
+
+## E. Operating it
+
+1. **Where the settings live.** new1 and the load balancer: `gateway1-lb.values.yaml` plus
+   `sidecars.values.yaml`, applied by `scripts/se-gateways.sh upgrade` (dry run) and `upgrade --apply`.
+   pool1 and pool2 have **no overlay file in this repo**: their `meshPort`, `gatewayHostname`,
+   `hostPathSuffix` (pool2), Redis and OIDC settings exist only in the live Helm values. Change them with
+   `helm upgrade --reuse-values` and a values file holding only the change, after a dry run and a rendered
+   diff against `helm get manifest`.
+2. **Upgrading the gateway image.** One node at a time, least traffic first, image tag only; back up, dry-run
+   the diff (it must be one image line), check every sidecar image can be pulled, apply, test the node's own
+   host, promote it. The recipe and each roll are in the AI-DEMO-Standalone inventory. Raise
+   `image.tag` in `gateway1-lb.values.yaml` in the same change, or the next `se-gateways.sh upgrade --apply`
+   downgrades new1. Pin a version, never `latest`.
+3. **Park, unpark and promote at runtime.** In **each** `mcpgw-lb` pod:
+   `echo "set server gateways/<node> state maint" | nc 127.0.0.1 9999` (park),
+   `state ready` (unpark), `health up` (skip the 10-minute hold after a restart; without it a restarted
+   node stays out for about 10 minutes). Runtime state resets when the load-balancer pods roll; for a lasting
+   change set `loadBalancer.ownParked` or `peers[].parked` in `gateway1-lb.values.yaml`. Admins can also park
+   from the demo's gateway topology page (section 00a-2).
+4. **Adding a node.** Console, Gateways, Add New, the **AI GW** form: Cluster ID `ai-demo-cmuir`, Host IP the
+   node's in-cluster Service name (a node cannot be edited later, only re-created). The `ENV_PROXY_TOKEN` is
+   single-use, lasts about 2 hours, and must have no leading or trailing whitespace. Install with
+   `--set-file proxyToken=<file>`; in a namespace that already has a gateway, set `nameOverride`. Give it
+   `meshPort`, `gatewayHostname`, `redis.urlSecret.name` (and the Secret in its namespace), the sidecars it
+   must serve, and a callback for its host in the PingOne app `1bd04cae`. Add it as the **last** entry of
+   `loadBalancer.peers` (the order sets the hash positions) and unpark it only after its checks pass
+   (section 00c has the 2026-10-05 walk-through).
+5. **Removing a node.** Park it first. Then read `helm get manifest <release>` and find anything the release
+   owns that something else uses: on 2026-12-05 the NYL release also owned the OpenSearch behind three live
+   doors, and `helm uninstall` deleted its volume. A `helm.sh/resource-policy: keep` annotation added to the
+   live object does **not** stop that (Helm reads the policy from the stored manifest); take shared objects out
+   of the release first. Delete the leftover cert-manager TLS Secret, remove the peer from
+   `gateway1-lb.values.yaml` (every later peer moves one hash position, so some clients change node once), and
+   delete the node in the console.
+6. **A config-only load-balancer change** needs `kubectl rollout restart deploy/mcpgw-lb`: the Deployment's
+   `checksum/config` hashes values, not the rendered config. After the pods roll, every node waits out the
+   10-minute rise and the shared host answers `503 node=<NOSRV>` meanwhile; promote with `health up`.
+
+## F. Checking it
+
+- Which node answered: `curl -s -o /dev/null -D - https://mcpgw.ai-demo.ping-devops.com/<App>/mcp | grep -i x-served-by`.
+- What the load balancer thinks: `echo "show stat" | nc 127.0.0.1 9999` in each `mcpgw-lb` pod (fields 1, 2
+  and 18 are backend, node and status; `MAINT (resolution)` is a node whose Service no longer exists).
+- Door checks per node: AI-DEMO-Standalone `docs/privilege-env-rebuild/scripts/step14_verify.py --host <node host>`
+  (`mcpgw-pingid…` for pool1, `mcpgw-pingid3…` for pool2). new1 has no host of its own: port-forward
+  `svc/agentless-mcpgw` 8623 and keep `Host` and SNI as `mcpgw.ai-demo.ping-devops.com` (done that way on
+  2026-12-05).
+- The load-balancer log: `kubectl logs -l app=mcpgw-lb --prefix --max-log-requests=4` (both pods).
+- A node's own log is a file: `kubectl exec <pod> -c log-tailer -- tail /var/log/procyon/cyonproxy.log`.
+
+## G. Not verified, and open questions
+
+- Sidecar-backed apps through pool2 and pool1 (section C): inferred to fail, not observed. Decide on one
+  sidecar list for every node or Service backends.
+- A full browser sign-in through PingOne on an app that hashes to each node.
+- pool1's and pool2's settings are not in the repo (section E.1).
+- Gateway 3 (`agentless-mcpgw3`) is still installed at 0 replicas on an old tenant: uninstall it (section E.5)
+  or keep it.
+- Ask Ping: is several nodes in one mesh cluster the supported HA layout; is `MCPGW_REDIS_URL` supported, and
+  is the exit after 6 failed Redis attempts intended; can tokens be shared between nodes.
+- Start-up log lines new in recent builds (`ShadowAIPolicyService … Unimplemented`, five
+  `Error finding next node` lines in the first second): no effect seen.
+
+**Gotchas that still apply.** A `helm upgrade` of `agentless-mcpgw` without `--reuse-values` resets
+`frontService` and sends traffic straight to new1, bypassing the load balancer. `--reuse-values` with a
+values file replaces the whole `extraContainers` list, so always pass `sidecars.values.yaml`. Gateway
+enrollment tokens are single-use. The SE cluster is shared: remove what you are not using.
+
+| Change | Where |
+| --- | --- |
+| Part 1 rewritten around the three-node pool; the two-gateway record moved to Part 2 | 2026-12-05, this PR |
+
+# Part 2: history, the two-gateway era (2026-10-03 to 2026-12-05)
+
+> **History.** Everything below is the dated record as it stood before 2026-12-05. It describes gateway 1
+> (`agentless-mcpgw`) and gateway 2 (`agentless-mcpgw2`, deleted 2026-12-05), gateway 3, the old tenants
+> (`0428ba4f…`, `4cb38c18…`) and old node names (`gateway-1`, `gateway-pingid-2`…). The measurements still
+> explain how the gateways behave; the names, tenants and commands are not current. Part 1 wins where they
+> differ.
+
+## 00. Layout from 2026-10-04: two nodes in one mesh cluster
 
 Gateway 2 left its own cluster (`ai-demo-cmuir2`) and re-enrolled as a second node of
 gateway 1's cluster, `ai-demo-cmuir`. An app belongs to a cluster, so both nodes now own

@@ -769,6 +769,9 @@ had both existing.
 of one mesh cluster: gateway 1 in `curtismuir` and gateway 2 (`agentless-mcpgw2`) in `cmuir`.
 See `privilege/GATEWAY-LOAD-BALANCER.md` section 00.*
 
+*Update 2026-12-05: gateway 2 was uninstalled. The hosted pool is three nodes of one mesh cluster
+(`mcpgw-ct-new1`, `mcpgw-cm-pool1`, `mcpgw-ct-pool2`); see `privilege/GATEWAY-LOAD-BALANCER.md` section A.*
+
 This churns on the order of weeks. **Before trusting any topology statement — in
 this doc included — run:**
 

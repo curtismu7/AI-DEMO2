@@ -841,13 +841,13 @@ se_undeploy() {
   fi
   # Delete all app resources inside the namespace; leave the namespace itself
   # (it is cluster-managed — do not delete it or you'll need a new JIRA ticket).
-  # Helm-managed resources are skipped: Privilege gateway 2 (release
-  # agentless-mcpgw2) lives in this namespace, and deleting its Secrets destroys
-  # the release state and its single-use enrollment. Chart resources carry
+  # Helm-managed resources are skipped: a Privilege pool gateway (release
+  # agentless-mcpgw-pingid) lives in this namespace, and deleting its Secrets
+  # destroys the release state and its single-use enrollment. Chart resources carry
   # app.kubernetes.io/managed-by=Helm; the release records carry owner=helm.
   # The gateway TLS Secret (made by cert-manager) carries neither label, so
   # anything named agentless-mcpgw* is also kept.
-  # Gateway 2's sidecars read these plain (unlabelled) Secrets at pod start, so
+  # The pool gateway's sidecars read these plain (unlabelled) Secrets at pod start, so
   # deleting them breaks the gateway on its next restart. Keep in step with
   # SECRETS in scripts/se-gateways.sh.
   local doomed=() name

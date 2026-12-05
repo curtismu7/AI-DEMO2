@@ -15,7 +15,7 @@ case " $* " in
   *" --dry-run "*) awk '/^extraContainers:/{on=1;next} on&&/^  - name: /{print $3}' \
       "$BASEDIR/pingone-privgateway-helm-main/agentless/sidecars.values.yaml" \
       | grep -v "^${RENDER_DROP:-NONE}\$" | sed 's/^/- name: /' ;;
-  *" status "*) [ -n "${GW3_INSTALLED:-}" ] ;;   # is gateway 3's release installed?
+  *" status agentless-mcpgw3 "*) [ -n "${GW3_INSTALLED:-}" ] ;;   # is gateway 3's release installed?
   *) echo "helm $*" >> "$LOG" ;;
 esac
 EOF
@@ -43,17 +43,16 @@ upgrades() { grep -c '^helm upgrade' "$LOG"; }
 check "dry run exits 0" 0 $?
 check "dry run upgrades nothing" 0 "$(upgrades)"
 
-# 2. --apply with a complete render upgrades both releases.
+# 2. --apply with a complete render upgrades gateway 1 only (gateway 2 was uninstalled 2026-12-05).
 : > "$LOG"; "$BASEDIR/scripts/se-gateways.sh" upgrade --apply >/dev/null 2>&1
-check "--apply upgrades both" 2 "$(upgrades)"
-check "gateway 2 keeps its home page: no flag" 0 "$(grep -c 'agentless-mcpgw2.*landingPage' "$LOG")"
-check "gateway 2 keeps its home page: overlay does not turn it off" 0 \
-  "$(grep -c '^landingPage:' "$BASEDIR/pingone-privgateway-helm-main/agentless/gateway2-mesh.values.yaml")"
-check "each upgrade waits for its pods" 2 "$(grep -c '^helm upgrade .*--wait' "$LOG")"
+check "--apply exits 0" 0 $?
+check "--apply upgrades gateway 1" 1 "$(upgrades)"
+check "--apply never touches the uninstalled gateway 2" 0 "$(grep -c 'agentless-mcpgw2' "$LOG")"
+check "each upgrade waits for its pods" 1 "$(grep -c '^helm upgrade .*--wait' "$LOG")"
 
 # 2b. Gateway 3 (same namespace as gateway 1) is upgraded only once its release exists.
 : > "$LOG"; GW3_INSTALLED=1 "$BASEDIR/scripts/se-gateways.sh" upgrade --apply >/dev/null 2>&1
-check "--apply with gateway 3 installed upgrades three" 3 "$(upgrades)"
+check "--apply with gateway 3 installed upgrades two" 2 "$(upgrades)"
 check "gateway 3 gets its own overlay" 1 "$(grep -c 'agentless-mcpgw3.*gateway3.values.yaml' "$LOG")"
 
 # 3. A render that lost a sidecar aborts before any upgrade — the 2026-09-07 failure.
