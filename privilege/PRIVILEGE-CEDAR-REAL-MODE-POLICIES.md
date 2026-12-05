@@ -1,6 +1,6 @@
 # Cedar real-mode policies: what the owner runs
 
-For the cedar-in-privilege lab's Real mode. The lab only CALLS the door; it never writes to the tenant. The Cedar AI policies it needs are made by you, with `privilege/scripts/provision-cedar-policies.mjs`. Written 2026-11-29. **Nothing here has been run against the live tenant**: every command below was tested only against an in-process fake console (`demo_api_server/tests/provisionCedarPolicies.test.js`).
+For the cedar-in-privilege lab's Real mode. The lab only CALLS the door; it never writes to the tenant. The Cedar AI policies it needs are made by you, with `privilege/scripts/provision-cedar-policies.mjs`. Written 2026-11-29. The script is tested against an in-process fake console (`demo_api_server/tests/provisionCedarPolicies.test.js`). **Run live once, 2026-12-05, for `block` only** (see "Measured 2026-12-05" below); `scope` and `actsub` have not been run live through this script, so the UNVERIFIED notes below still apply to them.
 
 ## What you get
 
@@ -20,6 +20,14 @@ Read-only tools only (`CountTool`, `ListIndexTool`, `SearchIndexTool`, `ClusterH
 **The door's GRANT must permit each of the four tools** (`CountTool`, `ListIndexTool`, `SearchIndexTool`, `ClusterHealthTool`). If it does not, a refusal comes from the grant, not from the policy, and the lab would show a policy working that is not. **UNVERIFIED whether the grant of `lab-pftoken-full` permits `ClusterHealthTool`**: check the grant in the console before you trust a block refusal.
 
 **UNVERIFIED: `context.app`.** Every Cedar text here matches `context.app == "<door>"`, for example `"lab-pftoken-full"`. The naming convention says the gateway sets `context.app` to the door's name, but that was never measured for this door. The measured policies used `context.app == "pftoken"` on the old tenant. If it does not match, the policy silently never fires and the door fails OPEN (the call goes through). The script prints this line on every run; a door call that should be refused is the only check.
+
+## Measured 2026-12-05 (block, door `lab-pftoken-full`)
+
+- Policy writes worked from the local console with only the session id header (no API key or secret).
+- **Grant:** `lab-pftoken-key-grant` is tiered by token scope. `opensearch:read` permits `ListIndexTool`, `SearchIndexTool` and `CountTool`; `ClusterHealthTool` needs `opensearch:admin`. The lab's `PF_SCOPE` is now `opensearch:read opensearch:admin`; the grant was not edited.
+- **Before the policy:** `ClusterHealthTool` HTTP 200 (the lab reported fail-open, as it should).
+- **After `lab-pftoken-full-block-health` went Active:** the first door call got HTTP 400, refused by policy; `CountTool` was served. So `context.app == "lab-pftoken-full"` matches on this door.
+- One run each. The reply wording of a block was not recorded.
 
 ## Order
 
