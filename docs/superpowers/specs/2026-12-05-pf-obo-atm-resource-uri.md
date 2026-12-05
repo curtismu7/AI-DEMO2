@@ -1,6 +1,6 @@
 # PF OBO provision script: keep routeCTestAtm's resource URI, use the current door names
 
-**Status:** agreed   **Owner:** curtismu7
+**Status:** built   **Owner:** curtismu7
 
 ## Goal
 `scripts/pingfederate/provision-pf-obo-privilege.js` stops producing a PingFederate that refuses the agent's token request with

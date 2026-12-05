@@ -133,7 +133,8 @@ Never PUT a new name onto an existing object. Rename = **backup → create new �
   (`~/Development/.ping-labs/pf-route-c.env`) still carried the old `/pftoken/mcp` door URL three days later, and the probe got `403 refused-at-grant` on every
   call — the audience in the minted token named `lab-pftoken-full/mcp`, which is the tell. When you rename or recreate such a door, move the door URL in all of:
   the console identity's audience (`PFtoken`, `PFtoken-testobo`), the PingFederate access token manager's Audience Claim Value **and** Resource URI (`routeCTestAtm`,
-  `testoboAgentAtm`; a request's `resource=` picks the manager by it), the door defaults in `scripts/pingfederate/provision-pf-obo-privilege.js`, the token-exchange SP connection's entity ID and resource URI (`aiDemoPfPrivilegeOboSp`), the token processor's Allowed Audiences
+  `testoboAgentAtm`; a request's `resource=` picks the manager by it), the door defaults in `scripts/pingfederate/provision-pf-obo-privilege.js` and
+  `demo_api_server/routes/pfTokenPrivilegeDemo.js`, `MCP_RESOURCE_SERVER_RESOURCE_URI` in `k8s/02-configmap.yaml`, the token-exchange SP connection's entity ID and resource URI (`aiDemoPfPrivilegeOboSp`), the token processor's Allowed Audiences
   (`aiDemoPfAccessSubjectProcessor`), and the lab's door URL. Then confirm a live call: 200 with a real token, 401 with a made-up one.
 - Console-made policies (the generated `<Name>River-<hex>` ones, issued to an identity) hold their rules by app and key **name**, and a rename or delete leaves them
   pointing at nothing: the gateway then logs `policy <River…> has no rule matching this application and principal` and the door answers 403 even though the token is
