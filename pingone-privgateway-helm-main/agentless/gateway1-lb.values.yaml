@@ -49,15 +49,14 @@ loadBalancer:
   runtimeSocket:
     enabled: true
   # Server order sets the consistent-hash positions, so keep it when renaming.
+  # mcpgw-cm-spare1 (release agentless-mcpgw-pingid2) was uninstalled 2026-12-05 and its peer removed here; the
+  # live ConfigMap keeps it as a `disabled` server until the next upgrade of this release. That upgrade moves
+  # pool2 from hash position 4 to 3, so some pinned clients change node once and may sign in again.
   peers:
     - name: mcpgw-cm-pool1        # was gateway-pingid-1: release agentless-mcpgw-pingid, ns ping-devops-cmuir
       address: agentless-mcpgw-pingid.ping-devops-cmuir.svc.cluster.local:8623
       scheme: https
       parked: false
-    - name: mcpgw-cm-spare1       # was gateway-pingid-2: parked spare, kept for migration, takes no traffic
-      address: agentless-mcpgw-pingid2.ping-devops-cmuir.svc.cluster.local:8623
-      scheme: https
-      parked: true          # Helm values never recorded this; the live ConfigMap has `disabled` from a hand edit
     - name: mcpgw-ct-pool2        # was gateway-pingid-3: release agentless-mcpgw-pingid, ns ping-devops-curtismuir
       address: agentless-mcpgw-pingid.ping-devops-curtismuir.svc.cluster.local:8623
       scheme: https

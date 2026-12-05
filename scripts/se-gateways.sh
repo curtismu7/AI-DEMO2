@@ -17,6 +17,8 @@
 # Env: SE_KUBE_CONTEXT (default us), GW1_NS, GW2_NS, GW1_RELEASE, GW2_RELEASE, GW3_RELEASE.
 # A third node (release agentless-mcpgw3 in gateway 1's namespace, gateway3.values.yaml) is
 # upgraded and reported too once it is installed; before that it is simply absent.
+# Gateway 2 was uninstalled 2026-12-05; like gateway 3 it is upgraded and reported only while
+# its release exists. `secrets` still copies into GW2_NS, where pool1's sidecars read them.
 
 set -euo pipefail
 
@@ -33,6 +35,8 @@ gw3_installed() {
   helm --kube-context "$CTX" -n "$GW1_NS" status "$GW3_REL" >/dev/null 2>&1 || return 1
   [[ "$(kubectl --context "$CTX" -n "$GW1_NS" get deploy "$GW3_REL" -o jsonpath='{.spec.replicas}' 2>/dev/null)" != 0 ]]
 }
+# Gateway 2 is handled only while its release exists (uninstalled 2026-12-05).
+gw2_installed() { helm --kube-context "$CTX" -n "$GW2_NS" status "$GW2_REL" >/dev/null 2>&1; }
 SECRETS=(brave-secrets banking-rest-secrets pingone-mcp-secrets mcp-grafana-secrets ghcr-pull-secret ghcr-pull-curtismu7)
 
 # Sidecar containers the render must contain: read from the values file, so adding one
@@ -85,14 +89,15 @@ cmd_upgrade() {
   # The extra nodes first: they are not carrying the apps while they restart.
   if gw3_installed; then upgrade_one "$GW1_NS" "$GW3_REL" -f "$AG/gateway3.values.yaml"; fi
   # No landingPage override: gateway 2 serves its own home page (sidecars.values.yaml enables it).
-  upgrade_one "$GW2_NS" "$GW2_REL" -f "$AG/gateway2-mesh.values.yaml"
+  if gw2_installed; then upgrade_one "$GW2_NS" "$GW2_REL" -f "$AG/gateway2-mesh.values.yaml"; fi
   upgrade_one "$GW1_NS" "$GW1_REL" -f "$AG/gateway1-lb.values.yaml"
   [[ $APPLY -eq 1 ]] || echo "Dry run only. Re-run with --apply to upgrade."
 }
 
 cmd_status() {
   local ns rel app pair
-  local pairs=("$GW1_NS $GW1_REL agentless-mcpgw" "$GW2_NS $GW2_REL agentless-mcpgw")
+  local pairs=("$GW1_NS $GW1_REL agentless-mcpgw")
+  if gw2_installed; then pairs+=("$GW2_NS $GW2_REL agentless-mcpgw"); fi
   if gw3_installed; then pairs+=("$GW1_NS $GW3_REL agentless-mcpgw3"); fi
   for pair in "${pairs[@]}"; do
     read -r ns rel app <<<"$pair"
