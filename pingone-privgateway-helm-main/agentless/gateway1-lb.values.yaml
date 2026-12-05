@@ -10,8 +10,8 @@ meshPort: 8690
 # Peers dial a node at <gatewayHostname>:8690. Empty would advertise the public hostname, where the ingress does not
 # serve 8690, so every peer timed out (found 2026-12-03). The pool releases set their own Service names the same way.
 gatewayHostname: agentless-mcpgw.ping-devops-curtismuir.svc.cluster.local
-# The NYL gateway (release agentless-mcpgw2, ping-devops-cmuir) uses the same default nameOverride, which names the
-# node directories; on one node the two wrote into one log directory.
+# The NYL gateway (release agentless-mcpgw2, ping-devops-cmuir, uninstalled 2026-12-05) used the same default
+# nameOverride, which names the node directories; on one node the two wrote into one log directory.
 hostPathSuffix: -ping-devops-curtismuir
 # This release's own gateway (agentless-mcpgw, ns ping-devops-curtismuir) is the live node `mcpgw-ct-new1` on the
 # new tenant (earlier it was the retired old-tenant gateway, scaled to 0). It runs 1 replica; with 0 here an upgrade
@@ -49,15 +49,14 @@ loadBalancer:
   runtimeSocket:
     enabled: true
   # Server order sets the consistent-hash positions, so keep it when renaming.
+  # mcpgw-cm-spare1 (release agentless-mcpgw-pingid2) was uninstalled 2026-12-05 and its peer removed here; the
+  # live ConfigMap keeps it as a `disabled` server until the next upgrade of this release. That upgrade moves
+  # pool2 from hash position 4 to 3, so some pinned clients change node once and may sign in again.
   peers:
     - name: mcpgw-cm-pool1        # was gateway-pingid-1: release agentless-mcpgw-pingid, ns ping-devops-cmuir
       address: agentless-mcpgw-pingid.ping-devops-cmuir.svc.cluster.local:8623
       scheme: https
       parked: false
-    - name: mcpgw-cm-spare1       # was gateway-pingid-2: parked spare, kept for migration, takes no traffic
-      address: agentless-mcpgw-pingid2.ping-devops-cmuir.svc.cluster.local:8623
-      scheme: https
-      parked: true          # Helm values never recorded this; the live ConfigMap has `disabled` from a hand edit
     - name: mcpgw-ct-pool2        # was gateway-pingid-3: release agentless-mcpgw-pingid, ns ping-devops-curtismuir
       address: agentless-mcpgw-pingid.ping-devops-curtismuir.svc.cluster.local:8623
       scheme: https

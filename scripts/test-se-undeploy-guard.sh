@@ -18,7 +18,7 @@ trap 'rm -rf "$STUB_DIR"' EXIT
 
 # Stub kubectl: record the call, never do anything. `config current-context`
 # answers `us` so se_undeploy does not try to switch contexts. `get` answers with
-# one app resource and one gateway 2 resource (the cert-manager TLS Secret, which
+# one app resource and one pool-gateway resource (the cert-manager TLS Secret, which
 # carries no Helm label), so the delete list se_undeploy builds can be asserted on.
 cat > "$STUB_DIR/kubectl" <<'STUB'
 #!/bin/bash
@@ -60,7 +60,7 @@ code=$(run_undeploy --yes)
 check "--yes exits zero" "0" "$code"
 check "--yes performs the delete" "yes" "$(deleted)"
 
-# 2b. Privilege gateway 2 is Helm-managed and lives in the namespace being
+# 2b. The Privilege pool gateway is Helm-managed and lives in the namespace being
 #     emptied. The delete must be selected by the Helm labels and must not name
 #     anything called agentless-mcpgw, or a routine teardown destroys the gateway
 #     and its release state.
@@ -69,13 +69,13 @@ check "--yes selects by the Helm labels" "yes" \
   "$(grep -qF 'managed-by!=Helm,owner!=helm' "$KUBECTL_LOG" && echo yes || echo no)"
 check "--yes deletes the app resource" "yes" \
   "$(grep -q '^delete .*stub-app' "$KUBECTL_LOG" && echo yes || echo no)"
-check "--yes leaves gateway 2 alone" "no" \
+check "--yes leaves the pool gateway alone" "no" \
   "$(grep -q '^delete .*agentless-mcpgw' "$KUBECTL_LOG" && echo yes || echo no)"
 
-# 2c. Gateway 2's sidecars read plain, unlabelled Secrets from this namespace
+# 2c. The pool gateway's sidecars read plain, unlabelled Secrets from this namespace
 #     (copied by scripts/se-gateways.sh). Deleting them breaks the gateway at its
 #     next pod restart. The app's own grafana-secrets is NOT one of them.
-check "--yes keeps gateway 2's sidecar secrets" "no" \
+check "--yes keeps the pool gateway's sidecar secrets" "no" \
   "$(grep -qE '^delete .*(brave-secrets|mcp-grafana-secrets|ghcr-pull-secret)' "$KUBECTL_LOG" && echo yes || echo no)"
 check "--yes still deletes the app's own grafana-secrets" "yes" \
   "$(grep -q '^delete .*secret/grafana-secrets' "$KUBECTL_LOG" && echo yes || echo no)"
