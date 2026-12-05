@@ -328,10 +328,11 @@ spec:
               mountPath: /models
           resources:
             requests:
-              # Matches what the loaded ~12GB model uses (11.6Gi observed 2026-12-05).
-              # At 2Gi it ran far above its request and was the first pod evicted
-              # when its node ran low on memory (2026-11-22).
-              memory: "12Gi"
+              # Covers what the loaded ~12GB model uses: 11.6Gi after days of running,
+              # 14.6Gi steady for hours after a reload (2026-12-05). Below that the pod
+              # runs above its request and is the first evicted when its node runs low
+              # on memory, as it was at 2Gi (2026-11-22).
+              memory: "15Gi"
               cpu: "500m"
             limits:
               memory: "16Gi"
