@@ -35,7 +35,7 @@ logShipping:
 # Pin the gateway image to the deployed build, never `latest`. Raise this together with the live release:
 # scripts/se-gateways.sh applies this file, so an old tag here downgrades the gateway.
 image:
-  tag: v1.261203
+  tag: v1.261204
 
 # This gateway and gateway 1 use the same nameOverride default (agentless-mcpgw), which names the node's log and
 # recordings directories. On one node they wrote into one directory (2026-12-03).
