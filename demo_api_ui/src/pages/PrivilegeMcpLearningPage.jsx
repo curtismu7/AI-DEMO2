@@ -691,8 +691,8 @@ Auth Mode         None`}
                 ],
                 [
                   "503 node=<NOSRV> from the shared URL while every node is up",
-                  "After a load-balancer roll or a node restart, a node waits out about 10 minutes of health checks before it takes traffic again",
-                  "Wait, or promote each node: echo \"set server gateways/<node> health up\" | nc 127.0.0.1 9999 in each mcpgw-lb pod. Do not restart a node to fix it: that resets the wait.",
+                  "A node restarted or failed its health checks, and the load balancer holds it out for about 10 minutes before it takes traffic again. A load-balancer restart alone does not cause this: on 2026-12-05 the new pods marked every node up at once",
+                  "Read show stat in each mcpgw-lb pod to see which node is DOWN. Wait, or promote it:echo \"set server gateways/<node> health up\" | nc 127.0.0.1 9999 in each mcpgw-lb pod. Do not restart a node to fix it: that resets the wait.",
                 ],
                 [
                   "MCP client hangs forever",
