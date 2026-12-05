@@ -58,7 +58,7 @@ Mocks the layouts came from: `~/Downloads/personal-agent-mocks/` (A stacked, B c
 - Chat message text lives in inline styles in `AgentClientSkin.jsx`; there is no markdown rendering, only plain text with `pre-wrap`.
 
 **Deploy (SE cluster, namespace `ping-devops-cmuir`)**
-- Merge → wait for the "Build images" run on the merge SHA → `kubectl set image` → verify the pod `imageID` digest equals the registry digest. Frontend: `deploy/frontend` container `frontend`, 2 replicas, no outage. API: `deploy/demo-api-server` container `api-server`, 1 replica, about 1–2 minutes of 502 per deploy, and sessions are lost. `deploy/mcp-server` container `mcp-server`.
+- Merge → wait for the "Build images" run on the merge SHA → `kubectl set image` → verify the pod `imageID` digest equals the registry digest. Frontend: `deploy/frontend` container `frontend`, 1 replica, no outage (the rollout starts the new pod before stopping the old one). API: `deploy/demo-api-server` container `api-server`, 1 replica, about 1–2 minutes of 502 per deploy, and sessions are lost. `deploy/mcp-server` container `mcp-server`.
 - A "Build images" failure of `Put https://ghcr.io/...blobs/upload` is a transient push error; `gh run rerun <id> --failed` fixed it on the third try.
 - A watcher must require real checks (for example "API server tests (Jest)", "UI tests (Vitest) + build") to be finished on the current head. An empty status rollup is not green.
 - A merge can have no "Build images" run of its own when other merges land right after it. Deploy a later main build that contains your commit (`git merge-base --is-ancestor`), and note what else it carries.
