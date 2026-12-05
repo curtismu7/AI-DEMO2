@@ -90,7 +90,7 @@ lab-<system>-<role>-key     # role-scoped: lab-agg-delegate-key, lab-agg-guest-k
   A key with `Provider: anthropic` / scopes `["llm"]` is an LLM-proxy key — never clone one
   to serve as a door key (the API 400s).
 - LLM proxy keys keep provider names: `anthropic`, `openai`, `ollama`, `pgc-agent-llm`.
-- A lab-owned LLM key that exists to exercise one gateway feature is `lab-<feature>-llm-key`, so it is not mistaken for the shared provider keys: `lab-semantic-cache-llm-key` (the semantic cache of privilege-semantic-cache-LAB, 2026-12-01; setup in `SEMANTIC-CACHE-SETUP.md`). Its lab `.env` setting is `PSC_LLM_VIRTUAL_KEY`.
+- A lab-owned LLM key that exists to exercise one gateway feature is `lab-<feature>-llm-key`, so it is not mistaken for the shared provider keys: `lab-semantic-cache-llm-key` (the semantic cache of privilege-semantic-cache-LAB, 2026-12-01; setup in `SEMANTIC-CACHE-SETUP.md`). Its lab `.env` setting is `PSC_LLM_VIRTUAL_KEY`. `lab-model-fallback-llm-key` (model fallback of privilege-model-fallback-LAB, 2026-12-05; setup in `MODEL-FALLBACK-SETUP.md`); its lab `.env` setting is `PMF_LLM_VIRTUAL_KEY`.
 - Key names are referenced as `PGC_GW_KEY_<NAME_UPPER_SNAKE>` in lab `.env` files
   (`lab-banking-full` → `PGC_GW_KEY_LAB_BANKING_FULL`). The lab resolves that mapping
   dynamically; keep the two in sync.
@@ -233,3 +233,4 @@ names until the owner applies the overlay (`helm upgrade --reuse-values -f gatew
 | 2026-12-01 | `lab-semantic-cache-llm-key` added to section 3 and to the `tag-map-key-llm` regex; tag apply on 2026-12-02 reported `orphan 0` | A lab-owned LLM key for one gateway feature (semantic cache) |
 | 2026-12-05 | No rename. The door list in §4 now includes the provision script's defaults, and says both token managers need a Resource URI; the script defaults moved to `lab-pftoken-full` / `lab-obo-pf` | `routeCTestAtm` on cmuir-pf had no Resource URI (the script re-wrote it without one), so the cedar lab's `resource=` token request was refused |
 | 2026-12-05 | No rename. AI policy `lab-pftoken-full-block-health` created and enforced (Active) on `lab-pftoken-full` with `provision-cedar-policies.mjs --shape block`: it refuses `ClusterHealthTool` for every caller of that door. AI policies are not in the tag map | The cedar-in-privilege lab's block case needs a live forbid; owner's go the same day |
+| 2026-12-05 | `lab-model-fallback-llm-key` added to section 3 and to the `tag-map-key-llm` regex, before the key exists; the owner creates it in the console (`MODEL-FALLBACK-SETUP.md`), then `apply-tag-schema.mjs` must report `orphan 0` | A lab-owned LLM key for one gateway feature (model fallback); the owner chose a new key over reusing one, so privilege-model-fallback-LAB's Real mode shows a real fallback |
