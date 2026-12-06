@@ -60,7 +60,7 @@ mcpgw-lb pods (x2, HAProxy)  -- consistent hash on client address + app
         |                    |                     |
         v                    v                     v
 mcpgw-ct-new1         mcpgw-cm-pool1         mcpgw-ct-pool2
-(all 8 sidecars)      (7 sidecars)           (7 sidecars)
+(all 9 sidecars)      (8 sidecars)           (8 sidecars)
         \____________ one mesh cluster ai-demo-cmuir, one Redis ____________/
 ```
 
@@ -77,7 +77,7 @@ mcpgw-ct-new1         mcpgw-cm-pool1         mcpgw-ct-pool2
   another (measured in the two-node layout, section 00). An app whose backend is a full in-cluster Service
   name (for example `http://mcpdemo.ping-devops-cmuir.svc.cluster.local`) works on every node. An app whose
   backend is `http://localhost:<port>` works only on a node whose pod runs that sidecar; since 2026-12-06
-  every node runs the seven `localhost` sidecars (section C).
+  every node runs the seven `localhost` sidecars (section C), and the eighth, `polaris-bridge` on 8087, since its rollout (same section).
 
 ## C. What the pool gives, and what it does not
 
@@ -588,7 +588,7 @@ tests through the public URL land on whichever node the client address hashes to
 2026-10-04 that was always gateway 1 (39 of 39 logged requests). It was not proven to serve apps.
 
 **Why it was so big, measured 2026-10-05:** the whole 1000m was the main gateway container
-(request 1 CPU, 2Gi, from the chart default). The eight sidecars request nothing. At idle that
+(request 1 CPU, 2Gi, from the chart default). The sidecars request nothing. At idle that
 container used about 30m CPU and 40 MiB, on gateways 1 and 2 alike. `sidecars.values.yaml` now
 sets the main container's request to 250m and 512Mi (limits unchanged at 2 CPU and 4Gi), for
 every release. The startup burst was not measured; raise the request if a gateway is throttled
