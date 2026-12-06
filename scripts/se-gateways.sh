@@ -21,11 +21,12 @@
 # (a parked or DOWN node stops the run: unpark it, or scale it to 0 to skip it), with at least one pool
 # node among them so new1 is never the only one serving. Then, one node at a time (new1 last): check the
 # others are still UP, park the node in every LB pod, `helm upgrade --wait --rollback-on-failure` (the
-# Deployments use Recreate), mark it ready and `health up`, and wait until every LB pod reports it UP.
-# new1's release owns the LB, whose pods roll on a config change and forget a runtime park, so new1 is
-# also parked in the LB config for its upgrade (loadBalancer.ownParked=true) and a second upgrade
-# restores the config once it is healthy. If a step fails the run stops, waits for any LB roll (a Helm
-# rollback can cause one), parks the failed node again and says which nodes are done. A pool node or
+# Deployments use Recreate), mark it ready and `health up`, let 25 s of real LB health checks run, and
+# require exactly UP in every LB pod. new1's release owns the LB, whose pods roll on a config change and
+# forget a runtime park, so new1 is first upgraded with loadBalancer.ownParked=true (no rollback: a
+# failure leaves it parked in the config) and then again without it once healthy. If a step fails the
+# run stops, waits for any LB roll, parks the node again if the run had parked it, and says which nodes
+# are done. A pool node or
 # gateway 3 that is not installed or is scaled to 0 is skipped and never scaled back up; any other helm
 # or kubectl error stops the run.
 # Env: SE_KUBE_CONTEXT (default us), GW1_NS, SECRETS_NS (GW2_NS still accepted), GW1_RELEASE,
@@ -105,22 +106,28 @@ lb_all_up() {  # lb_all_up [except-node]: every node not skipped (and not the ex
     for n in "${LB_NODES[@]}"; do
       [[ "$n" == "$except" || "$SKIPPED_LB" == *" $n "* ]] && continue
       st="$(lb_node_status "$pod" "$n")" || { echo "FAIL $pod: could not read $n" >&2; return 1; }
-      [[ "$st" == UP* ]] || { echo "FAIL $pod: $n is '${st:-unknown}'${except:+; not parking $except}" >&2; return 1; }
+      # Exactly UP: "UP 1/2" is a node that already failed a check on its way DOWN.
+      [[ "$st" == UP ]] || { echo "FAIL $pod: $n is '${st:-unknown}'${except:+; not parking $except}" >&2; return 1; }
     done
   done
 }
-lb_wait_up() {  # lb_wait_up <node>: every LB pod reports it UP, within about 2 minutes
+lb_wait_up() {  # lb_wait_up <node>: after `health up` forced it UP, let real checks run, then require
+  # exactly UP in every LB pod. The LB checks every 10 s and marks a node DOWN after 2 failures (maxFails),
+  # so a broken node shows "UP 1/2" or DOWN within LB_SETTLE (25 s). A failed list or exec is "not yet".
   local node="$1" pod pods st ok
-  for _ in $(seq 1 "${LB_WAIT_TRIES:-24}"); do
-    ok=1; pods="$(lb_pods)" || return 1
-    for pod in $pods; do
-      st="$(lb_node_status "$pod" "$node")" || return 1
-      [[ "$st" == UP* ]] || ok=0
-    done
-    [[ -n "$pods" && $ok -eq 1 ]] && return 0
+  sleep "${LB_SETTLE:-25}"
+  for _ in $(seq 1 "${LB_WAIT_TRIES:-12}"); do
+    ok=1
+    if pods="$(lb_pods)" && [[ -n "$pods" ]]; then
+      for pod in $pods; do
+        st="$(lb_node_status "$pod" "$node")" || st=""
+        [[ "$st" == UP ]] || ok=0
+      done
+    else ok=0; fi
+    [[ $ok -eq 1 ]] && return 0
     sleep "${LB_WAIT_SLEEP:-5}"
   done
-  echo "FAIL $node is not UP in every $LB_DEPLOY pod" >&2; return 1
+  echo "FAIL $node is not steadily UP in every $LB_DEPLOY pod after its health checks ran" >&2; return 1
 }
 
 # Sidecar containers the render must contain: read from the values file, so adding one
@@ -178,10 +185,10 @@ check_secrets() {
   echo "OK   $1: all ${#REQUIRED_SECRETS[@]} secrets the sidecars need are there"
 }
 
-helm_up() {  # helm_up <ns> <release> <overlay> [extra args]: the real upgrade
+helm_up() {  # helm_up <ns> <release> <overlay> [extra args]: the real upgrade, rolled back on failure
   local ns="$1" rel="$2" overlay="$3"; shift 3
   helm upgrade "$rel" "$CHART" --kube-context "$CTX" -n "$ns" --reuse-values \
-    -f "$AG/sidecars.values.yaml" -f "$AG/$overlay" "$@" --wait --timeout 10m --rollback-on-failure
+    -f "$AG/sidecars.values.yaml" -f "$AG/$overlay" "$@" --wait --timeout 10m
 }
 lb_rolled() { kubectl --context "$CTX" -n "$GW1_NS" rollout status "deploy/$LB_DEPLOY" --timeout=5m; }
 
@@ -198,12 +205,15 @@ apply_one() {
   if [[ "$rel" == "$GW1_REL" && "$ns" == "$GW1_NS" ]]; then
     # The LB pods may roll in this upgrade, and new pods would route to new1 while it restarts: park it in
     # the config too, then restore the config (a second LB roll) once new1 is healthy.
+    # No rollback on this first one: rolling back would restore a config without the park and route to
+    # new1 while it is down. A failure leaves new1 parked in the config. The second one rolls back to this
+    # parked revision, which is also safe.
     helm_up "$ns" "$rel" "$overlay" --set loadBalancer.ownParked=true || return 1
     lb_rolled || return 1
-    helm_up "$ns" "$rel" "$overlay" || return 1
+    helm_up "$ns" "$rel" "$overlay" --rollback-on-failure || return 1
     lb_rolled || return 1
   else
-    helm_up "$ns" "$rel" "$overlay" || return 1
+    helm_up "$ns" "$rel" "$overlay" --rollback-on-failure || return 1
   fi
   [[ "$node" != - ]] || return 0
   lb_set "$node" "state ready" "health up" || return 1

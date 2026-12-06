@@ -60,6 +60,9 @@ case "$*" in
           [ "${LB_PARKED:-}" = "$n" ] && st=MAINT
           [ -n "${POOLS_ABSENT:-}" ] && [ "$n" != mcpgw-ct-new1 ] && st=DOWN
           [ -n "${POOL1_SCALED_0:-}" ] && [ "$n" = mcpgw-cm-pool1 ] && st=DOWN
+          [ "${LB_FAILING:-}" = "$n" ] && st="UP 1/2"     # failed one check, on its way DOWN
+          # LB_FLAKY_EXEC: the first exec after an upgrade fails, as a just-rolled LB pod can
+          if [ -n "${LB_FLAKY_EXEC:-}" ] && grep -q '^helm upgrade' "$LOG" && [ ! -e "$LOG.flaked" ]; then : > "$LOG.flaked"; exit 1; fi
           echo "gateways,$n,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,$st"
         done
       fi ;;
@@ -74,7 +77,7 @@ export BASEDIR PATH="$STUB:$PATH"
 
 check() { [ "$2" = "$3" ] || { echo "FAIL: $1 — expected '$2', got '$3'"; FAIL=1; }; }
 upgrades() { grep -c '^helm upgrade' "$LOG"; }
-export LB_WAIT_TRIES=2 LB_WAIT_SLEEP=0
+export LB_WAIT_TRIES=2 LB_WAIT_SLEEP=0 LB_SETTLE=0
 
 # 1. No --apply: render is checked, nothing is upgraded.
 : > "$LOG"; "$BASEDIR/scripts/se-gateways.sh" upgrade >/dev/null 2>&1
@@ -87,7 +90,9 @@ check "dry run upgrades nothing" 0 "$(upgrades)"
 check "--apply exits 0" 0 $?
 check "--apply upgrades the three nodes (new1 twice)" 4 "$(upgrades)"
 check "--apply never touches the uninstalled gateway 2" 0 "$(grep -c 'agentless-mcpgw2' "$LOG")"
-check "each upgrade waits for its pods and rolls back on failure" 4 "$(grep -c '^helm upgrade .*--wait.*--rollback-on-failure' "$LOG")"
+check "each upgrade waits for its pods" 4 "$(grep -c '^helm upgrade .*--wait' "$LOG")"
+check "every upgrade but new1's config-parked one rolls back on failure" "3 0" \
+  "$(grep -c '^helm upgrade .*--rollback-on-failure' "$LOG") $(grep '^helm upgrade .*ownParked=true' "$LOG" | grep -c 'rollback-on-failure')"
 check "new1: first upgrade parks it in the LB config, the second restores it" \
   "loadBalancer.ownParked=true,-," "$(grep '^helm upgrade agentless-mcpgw ' "$LOG" | awk '{ print (index($0, "--set loadBalancer.ownParked=true") ? "loadBalancer.ownParked=true" : "-") }' | tr '\n' ',')"
 check "each render is checked once" 3 "$(grep -c '^dryrun' "$LOG")"
@@ -147,6 +152,20 @@ check "the DOWN node is named" 1 "$(grep -c "mcpgw-ct-new1 is 'DOWN'" <<<"$out")
 check "mid-run DOWN: exits non-zero after pool2 only, pool1 never parked" "1 1 0" \
   "$([ $? -ne 0 ] && echo 1 || echo 0) $(upgrades) $(grep -c 'gateways/mcpgw-cm-pool1 state maint' "$LOG")"
 
+# 2g3. "UP 1/2" (failing its checks) is not UP; one failed exec while waiting is retried, not fatal.
+: > "$LOG"; LB_FAILING=mcpgw-ct-new1 "$BASEDIR/scripts/se-gateways.sh" upgrade --apply >/dev/null 2>&1
+check "a node at 'UP 1/2' stops the run before any change" "1 0" "$([ $? -ne 0 ] && echo 1 || echo 0) $(upgrades)"
+: > "$LOG"; rm -f "$LOG.flaked"; LB_FLAKY_EXEC=1 "$BASEDIR/scripts/se-gateways.sh" upgrade --apply >/dev/null 2>&1
+check "a flaky exec while waiting for UP is retried" "0 4" "$? $(upgrades)"
+
+# 2k. The script's LB node names match gateway1-lb.values.yaml (ownName and peers), so a rename there
+# cannot silently leave the script checking the wrong nodes.
+LBV="$BASEDIR/pingone-privgateway-helm-main/agentless/gateway1-lb.values.yaml"
+want="$( (awk '/^  ownName:/{print $2}' "$LBV"; awk '/^  peers:/{on=1;next} on&&/^  [a-zA-Z]/{on=0} on&&/^    - name:/{print $3}' "$LBV") | sort | tr '\n' ' ')"
+have="$(sed -n 's/^LB_NODES=(\(.*\))$/\1/p' "$BASEDIR/scripts/se-gateways.sh" | tr ' ' '\n' | sort | tr '\n' ' ')"
+check "LB_NODES matches gateway1-lb.values.yaml" "$want" "$have"
+check "the pool names in cmd_upgrade are LB nodes" 2 "$(grep -oE '"\$POOL[12]_NS pool[12] (mcpgw-ct-pool2|mcpgw-cm-pool1)"' "$BASEDIR/scripts/se-gateways.sh" | wc -l | tr -d ' ')"
+
 # 2h. A node an operator parked (MAINT) stops the run before any change: unpark it or scale it to 0.
 : > "$LOG"; out="$(LB_PARKED=mcpgw-cm-pool1 "$BASEDIR/scripts/se-gateways.sh" upgrade --apply 2>&1)"
 check "operator-parked node stops the run before any park or upgrade" "1 0 0" \
@@ -159,6 +178,7 @@ check "stuck pool2 is parked again last" "state maint" "$(grep -E 'gateways/mcpg
 check "the re-park is reported" 1 "$(grep -c 'mcpgw-ct-pool2 is parked in every mcpgw-lb pod' <<<"$out")"
 : > "$LOG"; out="$(HELM_FAIL_NEW1=1 "$BASEDIR/scripts/se-gateways.sh" upgrade --apply 2>&1)"
 check "new1 failure exits non-zero after pool2 and pool1" "1 3" "$([ $? -ne 0 ] && echo 1 || echo 0) $(upgrades)"
+check "new1 failure: its config-parked upgrade had no rollback" 0 "$(grep '^helm upgrade .*ownParked=true' "$LOG" | grep -c 'rollback-on-failure')"
 check "new1 failure: waits for the LB roll, then parks new1 again" 1 \
   "$(awk '/rollout status/{r=NR} /gateways\/mcpgw-ct-new1 state maint/{p=NR} END{print (p>r && r>0)?1:0}' "$LOG")"
 check "new1 failure names the nodes done" 1 \
