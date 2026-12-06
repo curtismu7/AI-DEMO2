@@ -94,6 +94,7 @@ IMAGE_MAP=(
   "ai-demo-k8-api-resource-server:ai-demo2-api-resource-server"
   "ai-demo-k8-mcp-brave:ai-demo2-mcp-brave"
   "ai-demo-k8-promptguard:ai-demo2-mcp-promptguard"
+  "ai-demo-k8-polaris-bridge:ai-demo2-polaris-bridge"
   "ai-demo-k8-langchain-agent:ai-demo2-langchain-agent"
   "ai-demo-k8-llm-proxy:ai-demo-llm-proxy"
   "ai-demo-k8-tier-manager:ai-demo-tier-manager"
