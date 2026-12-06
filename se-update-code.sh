@@ -11,6 +11,7 @@
 #   ./se-update-code.sh gateway       # rebuild only mcp-gateway + redeploy
 #   ./se-update-code.sh agent         # rebuild only langchain-agent + redeploy
 #   ./se-update-code.sh brave         # rebuild only mcp-brave + redeploy
+#   ./se-update-code.sh promptguard   # rebuild only mcp-promptguard (classifier-only) + redeploy
 #
 # SERVICE shortcuts → docker-compose service → GHCR image → k8s deployment:
 #   bff       demo_api_server     → ai-demo2-demo-api-server → demo-api-server
@@ -24,8 +25,13 @@
 #   invest    demo_mcp_resource_server     → ai-demo2-mcp-resource-server         → mcp-resource-server
 #   mortgage  demo_api_resource_server → ai-demo2-api-resource-server → api-resource-server
 #   llm       demo_llm_proxy      → ai-demo-llm-proxy          → llm-proxy
+#   promptguard demo_mcp_promptguard → ai-demo2-mcp-promptguard → mcp-promptguard (and the gateway sidecar)
 
 set -euo pipefail
+
+# Pushed promptguard images are classifier-only, like the one the gateway sidecars run: NeMo adds spaCy and a
+# second model, and still reads whole texts (TECH_DEBT.md 2026-12-06). Local Docker keeps compose's default (1).
+export PROMPTGUARD_INSTALL_NEMO="${PROMPTGUARD_INSTALL_NEMO:-0}"
 
 BASEDIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/ping-email.sh
@@ -51,6 +57,7 @@ compose_svc() {
     mortgage) echo "api-resource-server" ;;
     llm)      echo "llm-proxy" ;;
     brave)    echo "mcp-brave" ;;
+    promptguard) echo "mcp-promptguard" ;;
     *)        echo "" ;;
   esac
 }
@@ -69,6 +76,7 @@ ghcr_img() {
     mortgage) echo "ai-demo2-api-resource-server" ;;
     llm)      echo "ai-demo-llm-proxy" ;;
     brave)    echo "ai-demo2-mcp-brave" ;;
+    promptguard) echo "ai-demo2-mcp-promptguard" ;;
     *)        echo "" ;;
   esac
 }
@@ -88,8 +96,10 @@ local_img() {
   # Compose then ignores the project prefix entirely, so the derived name names
   # an image that was never built and `docker tag` fails with "No such image".
   # llm-proxy pins `image: ai-demo-llm-proxy:latest` (docker-compose.yml).
+  # mcp-promptguard pins `image: ai-demo-mcp-promptguard:latest` the same way.
   case "$1" in
     llm) echo "ai-demo-llm-proxy"; return ;;
+    promptguard) echo "ai-demo-mcp-promptguard"; return ;;
   esac
   local svc; svc="$(compose_svc "$1")"
   [[ -n "$svc" ]] && echo "${SE_COMPOSE_PROJECT}-${svc}" || echo ""
@@ -109,6 +119,7 @@ k8s_dep() {
     mortgage) echo "api-resource-server" ;;
     llm)      echo "llm-proxy" ;;
     brave)    echo "mcp-brave" ;;
+    promptguard) echo "mcp-promptguard" ;;
     *)        echo "" ;;
   esac
 }
@@ -133,6 +144,7 @@ source_dir() {
     mortgage) echo "demo_api_resource_server" ;;
     llm)      echo "demo_llm_proxy" ;;
     brave)    echo "demo_mcp_brave" ;;
+    promptguard) echo "demo_mcp_promptguard" ;;
     *)        echo "" ;;
   esac
 }
@@ -141,7 +153,7 @@ source_dir() {
 # and push ALL" loop and the "roll every deployment" loop both iterate this list,
 # so a key missing here is silently skipped by a full deploy while still working
 # when named explicitly. agent-service was in all four maps but not this list.
-ALL_KEYS="bff frontend mcp gateway agent agentsvc authz hitl invest mortgage llm brave"
+ALL_KEYS="bff frontend mcp gateway agent agentsvc authz hitl invest mortgage llm brave promptguard"
 
 # --print-map: emit the service map as JSON and exit. Must run BEFORE the
 # GITHUB_OWNER and derive_ns() blocks below — CI has no .env, and derive_ns

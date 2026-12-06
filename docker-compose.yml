@@ -2658,7 +2658,8 @@ services:
       context: ./demo_mcp_promptguard
       args:
         PROMPTGUARD_INSTALL_NEMO: "${PROMPTGUARD_INSTALL_NEMO:-1}"
-    image: ai-demo-mcp-promptguard:local
+    # :latest, as llm-proxy: se-update-code.sh and CI tag the local image from <localImage>:latest.
+    image: ai-demo-mcp-promptguard:latest
     # Reuse the existing manual-run name so run-docker.sh clears it before
     # replacing the old standalone container with this Compose service.
     container_name: ai-demo-promptguard-local

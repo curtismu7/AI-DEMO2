@@ -1,5 +1,6 @@
 # python:3.12-slim (debian/glibc), NOT alpine: torch publishes no musl wheels.
 FROM python:3.12-slim
+LABEL org.opencontainers.image.source=https://github.com/cmuir_pingcorp/AI-DEMO2
 ARG GIT_SHA=unknown
 ENV GIT_SHA=$GIT_SHA
 
