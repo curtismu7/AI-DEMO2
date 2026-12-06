@@ -45,8 +45,8 @@ function config() {
   return {
     issuer: process.env.PF_TOKEN_DEMO_ISSUER || 'https://cmuir-pf.ping-devops.com',
     clientId: process.env.PF_TOKEN_DEMO_CLIENT_ID || 'pf-route-c-test',
-    doorUrl: process.env.PF_TOKEN_DEMO_DOOR_URL || 'https://mcpgw.ai-demo.ping-devops.com/pftoken/mcp',
-    whoamiUrl: process.env.PF_TOKEN_DEMO_WHOAMI_URL || 'https://mcpgw.ai-demo.ping-devops.com/pftoken-rs/mcp',
+    doorUrl: process.env.PF_TOKEN_DEMO_DOOR_URL || 'https://mcpgw.ai-demo.ping-devops.com/lab-pftoken-full/mcp',
+    whoamiUrl: process.env.PF_TOKEN_DEMO_WHOAMI_URL || 'https://mcpgw.ai-demo.ping-devops.com/lab-pftoken-limited/mcp',
     clientSecret: process.env.PF_TOKEN_DEMO_CLIENT_SECRET || storedSecret,
   };
 }
