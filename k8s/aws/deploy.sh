@@ -93,7 +93,7 @@ IMAGE_MAP=(
   "ai-demo-k8-mcp-resource-server:ai-demo2-mcp-resource-server"
   "ai-demo-k8-api-resource-server:ai-demo2-api-resource-server"
   "ai-demo-k8-mcp-brave:ai-demo2-mcp-brave"
-  "ai-demo-k8-promptguard:ai-demo2-mcp-promptguard"
+  "ai-demo-k8-promptguard:ai-demo2-promptguard"
   "ai-demo-k8-polaris-bridge:ai-demo2-polaris-bridge"
   "ai-demo-k8-langchain-agent:ai-demo2-langchain-agent"
   "ai-demo-k8-llm-proxy:ai-demo-llm-proxy"
@@ -122,6 +122,9 @@ FOCUS_DEPLOYMENTS="${FOCUS_DEPLOYMENTS:-}"
 # per manifest, no separate sidecar list.
 ghcr_to_dep() {
   case "$1" in
+    # The one package whose name does not end in its deployment name (deployment
+    # mcp-promptguard; see the note in se-update-code.sh on why it was renamed).
+    ai-demo2-promptguard) echo "mcp-promptguard" ;;
     ai-demo2-*) echo "${1#ai-demo2-}" ;;
     ai-demo-*) echo "${1#ai-demo-}" ;;
     *) echo "$1" ;;

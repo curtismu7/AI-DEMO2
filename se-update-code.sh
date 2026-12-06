@@ -24,7 +24,10 @@
 #   invest    demo_mcp_resource_server     → ai-demo2-mcp-resource-server         → mcp-resource-server
 #   mortgage  demo_api_resource_server → ai-demo2-api-resource-server → api-resource-server
 #   llm       demo_llm_proxy      → ai-demo-llm-proxy          → llm-proxy
-#   promptguard demo_mcp_promptguard → ai-demo2-mcp-promptguard (CI builds it; gateway sidecar, pinned by sha)
+#   promptguard demo_mcp_promptguard → ai-demo2-promptguard (CI builds it; gateway sidecar, pinned by sha).
+#     Not ai-demo2-mcp-promptguard: that older package was pushed by hand, has no
+#     repo link, and CI gets 403 pushing to it. The gateways still pull it until
+#     the pin moves; do not delete it before then.
 #   polaris   demo_polaris_bridge → ai-demo2-polaris-bridge (CI builds it; gateway sidecar, pinned by sha)
 
 set -euo pipefail
@@ -73,7 +76,7 @@ ghcr_img() {
     mortgage) echo "ai-demo2-api-resource-server" ;;
     llm)      echo "ai-demo-llm-proxy" ;;
     brave)    echo "ai-demo2-mcp-brave" ;;
-    promptguard) echo "ai-demo2-mcp-promptguard" ;;
+    promptguard) echo "ai-demo2-promptguard" ;;
     polaris)  echo "ai-demo2-polaris-bridge" ;;
     *)        echo "" ;;
   esac
