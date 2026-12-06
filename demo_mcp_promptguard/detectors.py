@@ -64,19 +64,38 @@ class DetectorUnavailable(Exception):
     """The requested detector could not be activated."""
 
 
+# The classifier was trained on at most 512 tokens. A longer text is read as two windows, its first and its
+# last WINDOW_TOKENS tokens (owner decision 2026-12-06): an injection at either end is seen, the middle of a
+# very long text is not. Each window leaves room for the model's start and end tokens.
+MAX_TOKENS = 512
+WINDOW_TOKENS = 256
+# One window at a time: on CPU a batch is padded to its longest window, and mixed lengths ran slower
+# batched than one by one (6.9 s against 5.1 s for 8 texts, 2026-12-06).
+BATCH_SIZE = 1
+
+
 class ClassifierDetector:
     def __init__(self, model, threshold, benign_labels):
         from transformers import pipeline
 
-        self._classifier = pipeline("text-classification", model=model,
-                                    top_k=None, truncation=True)
+        # Truncation is passed on every call (below): transformers 5.x ignores truncation=True given here,
+        # and the model then read whole texts (6.5 s and a false INJECTION at 10 KB, OOM at 40 KB).
+        self._classifier = pipeline("text-classification", model=model, top_k=None)
         self._threshold = threshold
         self._benign_labels = {label.lower() for label in benign_labels}
 
-    def check(self, text, direction=None, rails=None):
-        scores = self._classifier(text)
-        if scores and isinstance(scores[0], list):
-            scores = scores[0]
+    def _windows(self, text):
+        """The whole text, or its head and tail windows."""
+        tokenizer = getattr(self._classifier, "tokenizer", None)
+        if tokenizer is None:
+            return [text]
+        ids = tokenizer(text, add_special_tokens=False)["input_ids"]
+        if len(ids) <= MAX_TOKENS - 2:
+            return [text]
+        size = WINDOW_TOKENS - 2
+        return [tokenizer.decode(ids[:size]), tokenizer.decode(ids[-size:])]
+
+    def _verdict(self, scores):
         blocked = [score for score in scores
                    if score["label"].lower() not in self._benign_labels
                    and score["score"] >= self._threshold]
@@ -84,6 +103,19 @@ class ClassifierDetector:
         return {"blocked": bool(blocked),
                 "label": worst["label"] if worst else None,
                 "score": float(worst["score"]) if worst else None}
+
+    def check(self, text, direction=None, rails=None):
+        """Blocked if any window crosses the threshold."""
+        windows = self._windows(text)
+        raw = self._classifier(windows, truncation=True, max_length=MAX_TOKENS, batch_size=BATCH_SIZE)
+        if len(raw) != len(windows):
+            raise RuntimeError("Classifier returned a different number of results than windows")
+        scores = []
+        for result in raw:
+            if result and isinstance(result[0], list):
+                result = result[0]
+            scores.extend(result)
+        return self._verdict(scores)
 
     def close(self):
         self._classifier = None
