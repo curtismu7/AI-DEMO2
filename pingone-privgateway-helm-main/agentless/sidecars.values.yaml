@@ -108,8 +108,9 @@ extraContainers:
       - name: PORT
         value: "8082"
       - name: BANKING_UPSTREAM_URL
-        # Full name: this list also runs in gateway 2's pod, in another namespace.
-        value: http://mcp-config-standalone-mcp-resource-server.ping-devops-curtismuir.svc.cluster.local:8081
+        # Full name: pool1 runs the same sidecar in ping-devops-cmuir. It must be AI-DEMO2's resource server in
+        # ping-devops-cmuir; the mcp-config-standalone server in ping-devops-curtismuir has no /banking (404).
+        value: http://mcp-resource-server.ping-devops-cmuir.svc.cluster.local:8081
       - name: BANKING_API_KEY
         valueFrom:
           secretKeyRef:
