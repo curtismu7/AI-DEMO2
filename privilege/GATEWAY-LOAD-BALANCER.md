@@ -87,18 +87,43 @@ mcpgw-ct-new1         mcpgw-cm-pool1         mcpgw-ct-pool2
 | Registered clients survive a node restart or move | Yes, through Redis | Tested 2026-10-04 in both directions (section 00b) |
 | Signed-in sessions survive a move | **No.** Tokens are kept per node; the client registers and signs in again (about 20 s, often without a visible prompt) | Tested 2026-10-04 (section 00b) |
 | Door checks on each node | Pass on all three, 2026-12-05 (full door 18 tools, limited 7, blocked 403, bad key 401) | AI-DEMO-Standalone `GATEWAY-INVENTORY.md`, v1.261204 roll |
-| Sidecar-backed apps on every node | **No: the sidecar lists differ** (section A). pool2 runs none, pool1 runs three | See below |
+| Sidecar-backed apps on every node | **No: the sidecar lists differ** (section A). pool2 runs none, pool1 runs three | Port probe from inside each node, 2026-12-05 (below) |
 | Redis outage | Running nodes keep serving; a node that restarts during it exits after 6 attempts | Tested 2026-10-04 (section 00b) |
 
-**The sidecar gap.** The nodes' logs name apps with `localhost` backends: `brave` (`:8084`),
-`banking-openapi` (`:8080`) and one on `:8083` (the PingOne sidecar). On pool2 their tool discovery fails at
-start-up with `connect: connection refused` (logged at the 2026-12-05 13:24 UTC restart; new1 logs the same
-lines once at start-up, before its own sidecars are up). In the two-node layout a call that landed on a
-node without the sidecar answered `500 dial tcp [::1]:8084: connect: connection refused` (section 00). A
-client whose pin hashes such an app to pool2 (or to pool1, for the five sidecars it lacks) should therefore
-fail the same way. **That is inferred, not observed on the current pool.** Fixes, not yet chosen: run the same
-sidecar list on every pool node (`sidecars.values.yaml`, plus the sidecars' Secrets in each namespace), or
-register those apps on Service backends instead of `localhost`.
+**The sidecar gap.** An app registered on a `localhost` backend is served by the sidecar in the pod of
+whichever node takes the call. The nodes run different sidecars, so those apps work only on some nodes.
+Measured 2026-12-05 by opening a TCP connection from inside each node's gateway container to the
+`localhost` ports a call is proxied to:
+
+| Port | Sidecar | App(s) on it | new1 | pool1 | pool2 |
+| --- | --- | --- | --- | --- | --- |
+| 8080 | `mcp-openapi-banking` | `banking-openapi` | open | open | **refused** |
+| 8082 | `mcp-banking-rest` | banking REST app (`http://localhost:8082`) | open | open | **refused** |
+| 8083 | `mcp-pingone` | `pingone-admin-local` | open | open | **refused** |
+| 8084 | `mcp-brave` | `brave` | open | **refused** | **refused** |
+| 8081 | `mcp-grafana` | Grafana | open | **refused** | **refused** |
+| 8085 | `guardrail-probe` | guardrail inspector | open | **refused** | **refused** |
+| 8086 | `mcp-promptguard` | prompt-guard inspector (`http://localhost:8086/inspect`) | open | **refused** | **refused** |
+
+How to repeat it (read-only): `kubectl exec <gateway deploy> -c <gateway container> -- sh -c 'nc -z -w2
+127.0.0.1 <port>'` for each port; on pool1 and pool2 the gateway container is `agentless-mcpgw-pingid`.
+
+What follows from it:
+
+- A client whose pin sends one of those apps to a node marked **refused** gets a failed call. In the
+  two-node layout that call answered `500 dial tcp [::1]:8084: connect: connection refused` (section 00).
+  No such call was made on the current pool: no agent key or signed-in client for these apps was at hand.
+- The nodes still advertise those apps' tools. Every node's discovery for `brave`, `banking-openapi` and
+  `:8083` fails at start-up with `connection refused` and keeps the tools found earlier ("keeping the 4
+  tools already discovered"); new1 logs the same lines at start-up, before its own sidecars are up.
+- Apps on a cluster Service are not affected. The `lab-banking-*` doors proxy to
+  `http://mcpdemo.ping-devops-cmuir.svc.cluster.local`, and a `tools/call` of `get_portfolio_summary`
+  returned 200 on all three nodes, pool2 included.
+- Not tested: whether an app or key with the prompt-guard or guardrail inspector configured fails closed or
+  open when the inspector port is refused on pool1 or pool2.
+
+Fixes, not yet chosen: run the same sidecar list on every pool node (`sidecars.values.yaml`, plus the
+sidecars' Secrets in each namespace), or register those apps on Service backends instead of `localhost`.
 
 ## D. Shared Redis
 
@@ -165,8 +190,10 @@ rotation order: section 00b (its commands name the deleted gateway 2; use the re
 
 ## G. Not verified, and open questions
 
-- Sidecar-backed apps through pool2 and pool1 (section C): inferred to fail, not observed. Decide on one
-  sidecar list for every node or Service backends.
+- Sidecar-backed apps through pool2 and pool1 (section C): their ports are refused there (measured
+  2026-12-05); a failed call on the current pool was not reproduced. Decide on one sidecar list for every
+  node or Service backends.
+- Whether a refused inspector port (8085, 8086) on pool1 or pool2 blocks or passes a governed call.
 - A full browser sign-in through PingOne on an app that hashes to each node.
 - pool1's and pool2's settings are not in the repo (section E.1).
 - Gateway 3 (`agentless-mcpgw3`) is still installed at 0 replicas on an old tenant: uninstall it (section E.5)

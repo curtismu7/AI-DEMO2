@@ -406,8 +406,8 @@ export default function PrivilegeMcpLearningPage({ embedded = false }) {
               <li><strong>A sidecar app needs its sidecar on the node that takes the call.</strong>{" "}
                 Its backend is <code>{"http://localhost:<port>"}</code> in that node&apos;s pod,
                 and the nodes run different sidecar lists. A client that hashes such an app to a
-                node without the sidecar is expected to get <code>connection refused</code>; this
-                has not yet been observed on the three-node pool.</li>
+                node without the sidecar gets <code>connection refused</code>. Measured on
+                2026-12-05: pool2 refuses every sidecar port, pool1 all but 8080, 8082 and 8083.</li>
             </ul>
 
             <h3 className="pu-h3">How a client connects</h3>
