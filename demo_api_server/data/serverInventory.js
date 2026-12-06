@@ -125,6 +125,13 @@ const SERVER_INVENTORY = [
     purpose: 'Brave News Search as MCP tools. Serves both transports: POST /mcp for Streamable HTTP clients, and GET /sse for the Agent Privilege, whose discovery only speaks SSE.',
   },
   {
+    key: 'mcp-promptguard', name: 'PromptGuard (inspector)', container: 'ai-demo-promptguard-local',
+    // On Kubernetes it runs only as a gateway sidecar (no Service), so there is nothing for the BFF to probe.
+    hostPort: 8086, internalPort: 8086, lang: 'Python (DeBERTa classifier)', category: 'ai-infra', sourceDir: 'demo_mcp_promptguard', probe: !isKubernetes,
+    candidates: candidates('http://mcp-promptguard:8086', 'http://localhost:8086'),
+    purpose: 'Prompt-injection inspector: the Agent Privilege POSTs each governed prompt to /inspect. Also runs as a sidecar in every SE gateway pod.',
+  },
+  {
     key: 'agent-service', name: 'Agent Service', container: 'ai-demo-agent-service',
     hostPort: 3016, internalPort: 3006, lang: 'Node/TS (LangGraph)', category: 'agents', sourceDir: 'demo_agent_service', probe: true,
     candidates: candidates(env('AGENT_SERVICE_URL'), 'http://agent-service:3006', 'http://localhost:3016', 'http://localhost:3006'),

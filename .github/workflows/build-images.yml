@@ -217,9 +217,13 @@ jobs:
         # compose build (and pull base images) for arm64 under QEMU, and
         # BUILDX_NO_DEFAULT_ATTESTATIONS is the env form of --provenance=false, so
         # the pushed tags stay plain single-platform manifests as before.
+        #
+        # PROMPTGUARD_INSTALL_NEMO=0: the gateway sidecars run the classifier-only promptguard image (compose
+        # defaults to NeMo for local Docker). Only the mcp-promptguard service reads it.
         env:
           DOCKER_DEFAULT_PLATFORM: linux/arm64
           BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
+          PROMPTGUARD_INSTALL_NEMO: '0'
         run: |
           set -euo pipefail
           BASE="ghcr.io/${{ github.repository_owner }}/${{ matrix.ghcrImage }}"

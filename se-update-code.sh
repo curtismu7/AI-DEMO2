@@ -24,6 +24,7 @@
 #   invest    demo_mcp_resource_server     → ai-demo2-mcp-resource-server         → mcp-resource-server
 #   mortgage  demo_api_resource_server → ai-demo2-api-resource-server → api-resource-server
 #   llm       demo_llm_proxy      → ai-demo-llm-proxy          → llm-proxy
+#   promptguard demo_mcp_promptguard → ai-demo2-mcp-promptguard (CI builds it; gateway sidecar, pinned by sha)
 
 set -euo pipefail
 
@@ -51,6 +52,7 @@ compose_svc() {
     mortgage) echo "api-resource-server" ;;
     llm)      echo "llm-proxy" ;;
     brave)    echo "mcp-brave" ;;
+    promptguard) echo "mcp-promptguard" ;;
     *)        echo "" ;;
   esac
 }
@@ -69,6 +71,7 @@ ghcr_img() {
     mortgage) echo "ai-demo2-api-resource-server" ;;
     llm)      echo "ai-demo-llm-proxy" ;;
     brave)    echo "ai-demo2-mcp-brave" ;;
+    promptguard) echo "ai-demo2-mcp-promptguard" ;;
     *)        echo "" ;;
   esac
 }
@@ -88,8 +91,10 @@ local_img() {
   # Compose then ignores the project prefix entirely, so the derived name names
   # an image that was never built and `docker tag` fails with "No such image".
   # llm-proxy pins `image: ai-demo-llm-proxy:latest` (docker-compose.yml).
+  # mcp-promptguard pins `image: ai-demo-mcp-promptguard:latest` the same way.
   case "$1" in
     llm) echo "ai-demo-llm-proxy"; return ;;
+    promptguard) echo "ai-demo-mcp-promptguard"; return ;;
   esac
   local svc; svc="$(compose_svc "$1")"
   [[ -n "$svc" ]] && echo "${SE_COMPOSE_PROJECT}-${svc}" || echo ""
@@ -109,6 +114,7 @@ k8s_dep() {
     mortgage) echo "api-resource-server" ;;
     llm)      echo "llm-proxy" ;;
     brave)    echo "mcp-brave" ;;
+    promptguard) echo "mcp-promptguard" ;;
     *)        echo "" ;;
   esac
 }
@@ -133,6 +139,7 @@ source_dir() {
     mortgage) echo "demo_api_resource_server" ;;
     llm)      echo "demo_llm_proxy" ;;
     brave)    echo "demo_mcp_brave" ;;
+    promptguard) echo "demo_mcp_promptguard" ;;
     *)        echo "" ;;
   esac
 }
@@ -142,6 +149,14 @@ source_dir() {
 # so a key missing here is silently skipped by a full deploy while still working
 # when named explicitly. agent-service was in all four maps but not this list.
 ALL_KEYS="bff frontend mcp gateway agent agentsvc authz hitl invest mortgage llm brave"
+# Built and pushed by CI only (--print-map feeds its matrix), never by this script: promptguard runs only as a
+# sidecar in the gateway pods, pinned by sha in sidecars.values.yaml. The SE namespace has no deployment to
+# roll, and CI builds it classifier-only (PROMPTGUARD_INSTALL_NEMO=0) where a local build would install NeMo.
+CI_ONLY_KEYS="promptguard"
+refuse_ci_only() {
+  [[ " $CI_ONLY_KEYS " == *" $1 "* ]] || return 0
+  die "'$1' is built by CI only (on merge); pin its sha-<commit> tag in pingone-privgateway-helm-main/agentless/sidecars.values.yaml and roll the gateways with scripts/se-gateways.sh"
+}
 
 # --print-map: emit the service map as JSON and exit. Must run BEFORE the
 # GITHUB_OWNER and derive_ns() blocks below — CI has no .env, and derive_ns
@@ -150,7 +165,7 @@ ALL_KEYS="bff frontend mcp gateway agent agentsvc authz hitl invest mortgage llm
 if [[ "${1:-}" == "--print-map" ]]; then
   printf '['
   sep=""
-  for key in $ALL_KEYS; do
+  for key in $ALL_KEYS $CI_ONLY_KEYS; do
     printf '%s{"key":"%s","sourceDir":"%s","composeService":"%s","ghcrImage":"%s","localImage":"%s","k8sDeployment":"%s"}' \
       "$sep" "$key" "$(source_dir "$key")" "$(compose_svc "$key")" \
       "$(ghcr_img "$key")" "$(local_img "$key")" "$(k8s_dep "$key")"
@@ -158,6 +173,10 @@ if [[ "${1:-}" == "--print-map" ]]; then
   done
   printf ']\n'
   exit 0
+fi
+# A CI-only key is refused before anything else runs (namespace, GHCR login, build).
+if [[ -n "${1:-}" && "${1:-}" != --* ]]; then
+  refuse_ci_only "$1"
 fi
 
 GITHUB_OWNER="${GITHUB_OWNER:-}"
@@ -235,6 +254,7 @@ if [[ "$SERVICE" == "--promote" ]]; then
   # die on notakey, leaving the registry moved with exit 1 and nothing rolled.
   for key in $KEYS; do
     [[ -n "$(ghcr_img "$key")" ]] || die "Unknown service '$key'. Valid: ${ALL_KEYS}"
+    refuse_ci_only "$key"
   done
 
   info "Logging in to GHCR..."
