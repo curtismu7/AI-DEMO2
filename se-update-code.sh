@@ -11,7 +11,6 @@
 #   ./se-update-code.sh gateway       # rebuild only mcp-gateway + redeploy
 #   ./se-update-code.sh agent         # rebuild only langchain-agent + redeploy
 #   ./se-update-code.sh brave         # rebuild only mcp-brave + redeploy
-#   ./se-update-code.sh promptguard   # rebuild only mcp-promptguard (classifier-only) + redeploy
 #
 # SERVICE shortcuts → docker-compose service → GHCR image → k8s deployment:
 #   bff       demo_api_server     → ai-demo2-demo-api-server → demo-api-server
@@ -25,13 +24,9 @@
 #   invest    demo_mcp_resource_server     → ai-demo2-mcp-resource-server         → mcp-resource-server
 #   mortgage  demo_api_resource_server → ai-demo2-api-resource-server → api-resource-server
 #   llm       demo_llm_proxy      → ai-demo-llm-proxy          → llm-proxy
-#   promptguard demo_mcp_promptguard → ai-demo2-mcp-promptguard → mcp-promptguard (and the gateway sidecar)
+#   promptguard demo_mcp_promptguard → ai-demo2-mcp-promptguard (CI builds it; gateway sidecar, pinned by sha)
 
 set -euo pipefail
-
-# Pushed promptguard images are classifier-only, like the one the gateway sidecars run: NeMo adds spaCy and a
-# second model, and still reads whole texts (TECH_DEBT.md 2026-12-06). Local Docker keeps compose's default (1).
-export PROMPTGUARD_INSTALL_NEMO="${PROMPTGUARD_INSTALL_NEMO:-0}"
 
 BASEDIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/ping-email.sh
@@ -153,7 +148,15 @@ source_dir() {
 # and push ALL" loop and the "roll every deployment" loop both iterate this list,
 # so a key missing here is silently skipped by a full deploy while still working
 # when named explicitly. agent-service was in all four maps but not this list.
-ALL_KEYS="bff frontend mcp gateway agent agentsvc authz hitl invest mortgage llm brave promptguard"
+ALL_KEYS="bff frontend mcp gateway agent agentsvc authz hitl invest mortgage llm brave"
+# Built and pushed by CI only (--print-map feeds its matrix), never by this script: promptguard runs only as a
+# sidecar in the gateway pods, pinned by sha in sidecars.values.yaml. The SE namespace has no deployment to
+# roll, and CI builds it classifier-only (PROMPTGUARD_INSTALL_NEMO=0) where a local build would install NeMo.
+CI_ONLY_KEYS="promptguard"
+refuse_ci_only() {
+  [[ " $CI_ONLY_KEYS " == *" $1 "* ]] || return 0
+  die "'$1' is built by CI only (on merge); pin its sha-<commit> tag in pingone-privgateway-helm-main/agentless/sidecars.values.yaml and roll the gateways with scripts/se-gateways.sh"
+}
 
 # --print-map: emit the service map as JSON and exit. Must run BEFORE the
 # GITHUB_OWNER and derive_ns() blocks below — CI has no .env, and derive_ns
@@ -162,7 +165,7 @@ ALL_KEYS="bff frontend mcp gateway agent agentsvc authz hitl invest mortgage llm
 if [[ "${1:-}" == "--print-map" ]]; then
   printf '['
   sep=""
-  for key in $ALL_KEYS; do
+  for key in $ALL_KEYS $CI_ONLY_KEYS; do
     printf '%s{"key":"%s","sourceDir":"%s","composeService":"%s","ghcrImage":"%s","localImage":"%s","k8sDeployment":"%s"}' \
       "$sep" "$key" "$(source_dir "$key")" "$(compose_svc "$key")" \
       "$(ghcr_img "$key")" "$(local_img "$key")" "$(k8s_dep "$key")"
@@ -170,6 +173,10 @@ if [[ "${1:-}" == "--print-map" ]]; then
   done
   printf ']\n'
   exit 0
+fi
+# A CI-only key is refused before anything else runs (namespace, GHCR login, build).
+if [[ -n "${1:-}" && "${1:-}" != --* ]]; then
+  refuse_ci_only "$1"
 fi
 
 GITHUB_OWNER="${GITHUB_OWNER:-}"
@@ -247,6 +254,7 @@ if [[ "$SERVICE" == "--promote" ]]; then
   # die on notakey, leaving the registry moved with exit 1 and nothing rolled.
   for key in $KEYS; do
     [[ -n "$(ghcr_img "$key")" ]] || die "Unknown service '$key'. Valid: ${ALL_KEYS}"
+    refuse_ci_only "$key"
   done
 
   info "Logging in to GHCR..."

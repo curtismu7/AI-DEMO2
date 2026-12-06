@@ -306,7 +306,7 @@ tag_k8_images() {
       info "Tagged ${src}:latest → ${dst}:latest"
     fi
   done
-  # PromptGuard pins its Compose image tag to :local, so retag it explicitly
+  # PromptGuard pins its Compose image tag (:latest, outside the -p project name), so retag it explicitly
   # for the local K8 manifest after the project-scoped build.
   if docker image inspect "ai-demo-mcp-promptguard:latest" &>/dev/null; then
     docker tag "ai-demo-mcp-promptguard:latest" "ai-demo-k8-promptguard:latest"

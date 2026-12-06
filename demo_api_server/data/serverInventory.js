@@ -126,7 +126,8 @@ const SERVER_INVENTORY = [
   },
   {
     key: 'mcp-promptguard', name: 'PromptGuard (inspector)', container: 'ai-demo-promptguard-local',
-    hostPort: 8086, internalPort: 8086, lang: 'Python (DeBERTa classifier)', category: 'ai-infra', sourceDir: 'demo_mcp_promptguard', probe: true,
+    // On Kubernetes it runs only as a gateway sidecar (no Service), so there is nothing for the BFF to probe.
+    hostPort: 8086, internalPort: 8086, lang: 'Python (DeBERTa classifier)', category: 'ai-infra', sourceDir: 'demo_mcp_promptguard', probe: !isKubernetes,
     candidates: candidates('http://mcp-promptguard:8086', 'http://localhost:8086'),
     purpose: 'Prompt-injection inspector: the Agent Privilege POSTs each governed prompt to /inspect. Also runs as a sidecar in every SE gateway pod.',
   },
