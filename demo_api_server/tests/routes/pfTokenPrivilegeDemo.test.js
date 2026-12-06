@@ -320,6 +320,18 @@ describe('POST /run', () => {
     expect(JSON.parse(call[1].body)).toMatchObject({ method: 'tools/call', params: { name: 'whoami' } });
   });
 
+  it('with no door env set, calls the renamed doors (lab-pftoken-full, lab-pftoken-limited), never the pre-2026-11-23 names', async () => {
+    delete process.env.PF_TOKEN_DEMO_DOOR_URL;
+    delete process.env.PF_TOKEN_DEMO_WHOAMI_URL;
+    await request(app).post('/api/pf-token-demo/run');
+    const urls = global.fetch.mock.calls.map(([url]) => String(url));
+    expect(urls).toContain('https://mcpgw.ai-demo.ping-devops.com/lab-pftoken-full/mcp');
+    expect(urls).toContain('https://mcpgw.ai-demo.ping-devops.com/lab-pftoken-limited/mcp');
+    expect(urls.some((u) => /\/pftoken(-rs)?\/mcp$/.test(u))).toBe(false);
+    const state = await request(app).get('/api/pf-token-demo/state');
+    expect(state.body.doorUrl).toBe('https://mcpgw.ai-demo.ping-devops.com/lab-pftoken-full/mcp');
+  });
+
   it('reports a failed mint without calling the door', async () => {
     global.fetch.mockImplementation(async () => reply(401, { error: 'invalid_client', error_description: 'Invalid client' }));
     const res = await request(app).post('/api/pf-token-demo/run');
