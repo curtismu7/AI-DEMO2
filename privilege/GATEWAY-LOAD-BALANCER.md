@@ -143,11 +143,16 @@ both namespaces. `opensearch-mcp-server` was not copied: apps reach it by Servic
 (`http://opensearch-mcp-server:9900/mcp`), and on new1 it comes with `opensearch.enabled`, which on a pool
 release would create a second OpenSearch.
 
-**The banking-rest upstream differs by node.** pool1 kept its own `mcp-banking-rest`, whose
-`BANKING_UPSTREAM_URL` is `http://mcp-resource-server.ping-devops-cmuir.svc.cluster.local:8081`. new1 and
-pool2 use `http://mcp-config-standalone-mcp-resource-server.ping-devops-curtismuir.svc.cluster.local:8081`.
-Each reads `BANKING_API_KEY` from `banking-rest-secrets` in its own namespace. The banking REST app can
-therefore answer from a different server depending on the node; pick one upstream.
+**The banking-rest upstream is the same on every node (2026-12-06).** All three `mcp-banking-rest` sidecars
+use `BANKING_UPSTREAM_URL` `http://mcp-resource-server.ping-devops-cmuir.svc.cluster.local:8081`, AI-DEMO2's
+own resource server. Until 2026-12-06 new1 and pool2 used the `mcp-config-standalone` server in
+`ping-devops-curtismuir`, which has no banking routes: `/banking` and `/openapi/banking-rest.json` answered
+404 through those two nodes and 200 (3 accounts) through pool1. new1 (revision 117) and pool2 (revision 12)
+were switched with the same park, `helm upgrade --reuse-values -f`, check, unpark steps; each dry run changed
+only that one env value. Both namespaces' `banking-rest-secrets` hold the same `BANKING_API_KEY`. Backups:
+`~/.config/demo-kit/backups/gw-banking-upstream-*`. `k8s/aws/mcp-resource-server-from-gateways.yaml` now
+also admits pool2's pods (`app=agentless-mcpgw-pingid`); the cluster does not enforce NetworkPolicy today, so
+this matters only if enforcement is switched on.
 
 A new sidecar now has to go on all three releases, or its app fails on the nodes without it.
 
@@ -216,7 +221,6 @@ rotation order: section 00b (its commands name the deleted gateway 2; use the re
 
 ## G. Not verified, and open questions
 
-- The banking-rest upstream differs by node (section C): pick one.
 - Whether a refused or missing inspector blocks or passes a governed call: no key in tenant `5bfb4e12` has an
   inspector configured, so it needs one set up first (section C).
 - A sidecar-backed app called through each node with a real client (the port probe shows they listen).

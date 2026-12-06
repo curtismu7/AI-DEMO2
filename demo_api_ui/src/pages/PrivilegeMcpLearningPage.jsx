@@ -372,7 +372,7 @@ export default function PrivilegeMcpLearningPage({ embedded = false }) {
               <Card title="Node mcpgw-cm-pool1">
                 <KvList items={[
                   { label: "Where", value: "Helm release agentless-mcpgw-pingid, ping-devops-cmuir. Direct host mcpgw-pingid.ai-demo.ping-devops.com." },
-                  { label: "Sidecars", value: "Seven, the same as mcpgw-ct-new1 without OpenSearch (since 2026-12-06). Its banking-rest uses a different upstream." },
+                  { label: "Sidecars", value: "Seven, the same as mcpgw-ct-new1 without OpenSearch (since 2026-12-06)." },
                 ]} />
               </Card>
               <Card title="Node mcpgw-ct-pool2">
