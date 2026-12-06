@@ -101,6 +101,18 @@ The NeMo build installs `requirements-nemo.txt` and verifies the package import
 during the image build. A classifier-only build does not install or require
 `nemoguardrails`.
 
+### Long texts: head and tail windows
+
+The classifier was trained on at most 512 tokens. A text up to 510 tokens is classified whole; a longer one
+is classified as two windows, its first and its last 254 tokens, and is blocked if either crosses the
+threshold. An injection hidden in the middle of a very long text is not seen (owner decision 2026-12-06:
+scanning every chunk is much slower). Truncation is passed on each classifier call, because transformers 5.x
+ignores `truncation=True` given when the pipeline is built: before that fix the model read whole texts
+(6.5 s and a false positive at 10 KB, over 3 GiB of memory at 40 KB).
+
+Measured 2026-12-06 with the live image on 2 CPUs: 1 KB 0.63 s, 10-200 KB about 1.9 s, an 8-text
+conversation about 5.3 s (roughly 3 ms per token). The gateway's inspector timeout must allow for that.
+
 The sidecar exposes these local endpoints on port 8086:
 
 - `GET /health` reports that the server is responding.
