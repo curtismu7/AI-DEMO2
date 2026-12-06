@@ -8,7 +8,10 @@
 #   scripts/se-gateways.sh upgrade            # dry run and render check of every node
 #   scripts/se-gateways.sh upgrade --apply    # upgrades each node in turn, waiting for each
 #
-# By hand (from the repo root, against the chart source directory, never the .tgz):
+# By hand (from the repo root, against the chart source directory, never the .tgz). Park the node in both
+# mcpgw-lb pods first (doc section E.3), and check it is not scaled to 0 on purpose: this file says
+# replicaCount: 1, so the upgrade would start it again
+# (kubectl --context us -n ping-devops-cmuir get deploy agentless-mcpgw-pingid).
 #
 #   helm upgrade agentless-mcpgw-pingid pingone-privgateway-helm-main/agentless/agentless-mcpgw/ \
 #     --kube-context us -n ping-devops-cmuir --reuse-values \

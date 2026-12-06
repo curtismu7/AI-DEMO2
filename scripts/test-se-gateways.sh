@@ -15,6 +15,9 @@ cat > "$STUB/helm" <<'EOF'
 #!/bin/bash
 if [[ " $* " == *" status "* && -n "${HELM_STATUS_ERR:-}" ]]; then echo "Error: Kubernetes cluster unreachable"; exit 1; fi
 if [[ "$1" == version ]]; then [ -n "${HELM3:-}" ] && echo v3.14.4 || echo v4.2.3+g43e8b7f; exit 0; fi
+# HELM_FAIL_NEW1: new1's first (config-parked) upgrade fails, as a --wait timeout would.
+if [[ -n "${HELM_FAIL_NEW1:-}" && " $* " == *" upgrade agentless-mcpgw "* && " $* " == *"ownParked=true"* && " $* " != *" --dry-run "* ]]; then
+  echo "helm $*" >> "$LOG"; echo "Error: context deadline exceeded" >&2; exit 1; fi
 case " $* " in
   *" --dry-run "*) echo "dryrun $*" >> "$LOG"; drop="${RENDER_DROP:-NONE}"
       if [ -n "${RENDER_DROP_IF:-}" ] && [[ " $* " != *"$RENDER_DROP_IF"* ]]; then drop=NONE; fi
@@ -30,8 +33,9 @@ EOF
 # kubectl stub: the source namespace has every secret but mcp-grafana-secrets; the
 # destination already has brave-secrets. Two load-balancer pods know the three nodes, all UP.
 # Knobs: POOL1_SCALED_0, GW3_ZERO, DEPLOY_ERR (get deploy fails), MISSING_SECRET=<ns>:<name> (absent from
-# the pre-apply secret check), LB_EXEC_FAIL (exec into the LB fails), LB_STUCK_DOWN=<node> (never UP),
-# LB_PARKED=<node> (MAINT, parked by an operator), LB_DOWN=<node> (DOWN from the start).
+# the pre-apply secret check), LB_EXEC_FAIL (exec into the LB fails), LB_STUCK_DOWN=<node> (DOWN once upgraded),
+# LB_PARKED=<node> (MAINT, parked by an operator), LB_DOWN=<node> (DOWN from the start). A pool that is
+# absent (POOLS_ABSENT) or at 0 (POOL1_SCALED_0) reads DOWN, as the real LB shows a peer with no pod.
 cat > "$STUB/kubectl" <<'EOF'
 #!/bin/bash
 echo "kubectl $*" >> "$LOG"
@@ -50,8 +54,12 @@ case "$*" in
       [[ "$*" == *"exec lb-old "* ]] && { echo "exec into a terminating pod" >&2; exit 1; }
       if [[ "$*" == *"show stat"* ]]; then
         for n in mcpgw-ct-new1 mcpgw-cm-pool1 mcpgw-ct-pool2; do
-          st=UP; [ "${LB_STUCK_DOWN:-}" = "$n" ] && st=DOWN; [ "${LB_DOWN:-}" = "$n" ] && st=DOWN
+          st=UP; [ "${LB_DOWN:-}" = "$n" ] && st=DOWN
+          # LB_STUCK_DOWN: UP until its upgrade has run, then never UP again
+          [ "${LB_STUCK_DOWN:-}" = "$n" ] && grep -q '^helm upgrade' "$LOG" && st=DOWN
           [ "${LB_PARKED:-}" = "$n" ] && st=MAINT
+          [ -n "${POOLS_ABSENT:-}" ] && [ "$n" != mcpgw-ct-new1 ] && st=DOWN
+          [ -n "${POOL1_SCALED_0:-}" ] && [ "$n" = mcpgw-cm-pool1 ] && st=DOWN
           echo "gateways,$n,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,$st"
         done
       fi ;;
@@ -104,11 +112,12 @@ check "gateway 3 gets its own overlay" 1 "$(grep -c '^helm upgrade agentless-mcp
 # 2c. A pool that is not installed, or was scaled to 0, is skipped and never scaled back up; an API
 # error is never taken for either.
 : > "$LOG"; out="$(POOLS_ABSENT=1 "$BASEDIR/scripts/se-gateways.sh" upgrade --apply 2>&1)"
-check "absent pools: only new1 upgraded" 2 "$(upgrades)"
 check "absent pools are reported" 2 "$(grep -c '^SKIP pool' <<<"$out")"
+check "no pool left: new1 is not upgraded (it would be the only node)" 0 "$(upgrades)"
+check "no pool left: says to upgrade new1 by hand" 1 "$(grep -c 'no pool node is running' <<<"$out")"
 : > "$LOG"; POOL1_SCALED_0=1 "$BASEDIR/scripts/se-gateways.sh" upgrade --apply >/dev/null 2>&1
 check "pool1 at 0 replicas is not upgraded" 0 "$(grep -c '^helm upgrade .*pool1.values.yaml' "$LOG")"
-check "pool1 at 0: the other two still are" 3 "$(upgrades)"
+check "pool1 at 0 (DOWN in the LB): pool2 and new1 still are" 3 "$(upgrades)"
 : > "$LOG"; HELM_STATUS_ERR=1 "$BASEDIR/scripts/se-gateways.sh" upgrade --apply >/dev/null 2>&1
 check "helm status error exits non-zero" 1 "$([ $? -ne 0 ] && echo 1 || echo 0)"
 check "helm status error upgrades nothing" 0 "$(upgrades)"
@@ -131,19 +140,29 @@ check "Helm 3 stops before any change" "1 0 0" "$([ $? -ne 0 ] && echo 1 || echo
 # 2g. Before parking a node, another node is UP and none is unexpectedly DOWN.
 : > "$LOG"; out="$(LB_DOWN=mcpgw-ct-new1 "$BASEDIR/scripts/se-gateways.sh" upgrade --apply 2>&1)"
 check "a DOWN node stops the run before any park or upgrade" "1 0 0" "$([ $? -ne 0 ] && echo 1 || echo 0) $(upgrades) $(grep -c 'state maint' "$LOG")"
-check "the DOWN node is named" 1 "$(grep -c "mcpgw-ct-new1 is 'DOWN'; not parking mcpgw-ct-pool2" <<<"$out")"
-: > "$LOG"; POOLS_ABSENT=1 LB_DOWN=mcpgw-ct-pool2 "$BASEDIR/scripts/se-gateways.sh" upgrade --apply >/dev/null 2>&1
-check "a skipped pool being DOWN does not block new1" "0 2" "$?$(echo) $(upgrades)"
+check "the DOWN node is named" 1 "$(grep -c "mcpgw-ct-new1 is 'DOWN'" <<<"$out")"
 
-# 2h. A node an operator parked is upgraded but left parked, and parked again after new1's LB roll.
+# 2g2. A node that drops out mid-run (here new1, after pool2's upgrade) stops the run before the next park.
+: > "$LOG"; LB_STUCK_DOWN=mcpgw-ct-new1 "$BASEDIR/scripts/se-gateways.sh" upgrade --apply >/dev/null 2>&1
+check "mid-run DOWN: exits non-zero after pool2 only, pool1 never parked" "1 1 0" \
+  "$([ $? -ne 0 ] && echo 1 || echo 0) $(upgrades) $(grep -c 'gateways/mcpgw-cm-pool1 state maint' "$LOG")"
+
+# 2h. A node an operator parked (MAINT) stops the run before any change: unpark it or scale it to 0.
 : > "$LOG"; out="$(LB_PARKED=mcpgw-cm-pool1 "$BASEDIR/scripts/se-gateways.sh" upgrade --apply 2>&1)"
-check "operator-parked run exits 0 and upgrades every node" "0 4" "$?$(echo) $(upgrades)"
-check "operator-parked pool1 is never unparked" 0 "$(grep -c 'gateways/mcpgw-cm-pool1 health up' "$LOG")"
-check "operator-parked pool1 is parked again at the end" "state maint" \
-  "$(grep -E 'gateways/mcpgw-cm-pool1 (state|health)' "$LOG" | tail -1 | grep -o 'state maint')"
-check "pool1 is parked again after new1's last upgrade (which rolled the LB)" 1 \
-  "$(awk '/^helm upgrade agentless-mcpgw /{u=NR} /gateways\/mcpgw-cm-pool1 state maint/{p=NR} END{print (p>u)?1:0}' "$LOG")"
-check "the run says it was left parked" 1 "$(grep -c 'mcpgw-cm-pool1 was parked before the run: left parked' <<<"$out")"
+check "operator-parked node stops the run before any park or upgrade" "1 0 0" \
+  "$([ $? -ne 0 ] && echo 1 || echo 0) $(upgrades) $(grep -c 'state maint' "$LOG")"
+check "the parked node is named" 1 "$(grep -c "mcpgw-cm-pool1 is 'MAINT'" <<<"$out")"
+
+# 2j. A failure after parking parks the node again (after any LB roll) and says so.
+: > "$LOG"; out="$(LB_STUCK_DOWN=mcpgw-ct-pool2 "$BASEDIR/scripts/se-gateways.sh" upgrade --apply 2>&1)"
+check "stuck pool2 is parked again last" "state maint" "$(grep -E 'gateways/mcpgw-ct-pool2 (state|health)' "$LOG" | tail -1 | grep -o 'state maint')"
+check "the re-park is reported" 1 "$(grep -c 'mcpgw-ct-pool2 is parked in every mcpgw-lb pod' <<<"$out")"
+: > "$LOG"; out="$(HELM_FAIL_NEW1=1 "$BASEDIR/scripts/se-gateways.sh" upgrade --apply 2>&1)"
+check "new1 failure exits non-zero after pool2 and pool1" "1 3" "$([ $? -ne 0 ] && echo 1 || echo 0) $(upgrades)"
+check "new1 failure: waits for the LB roll, then parks new1 again" 1 \
+  "$(awk '/rollout status/{r=NR} /gateways\/mcpgw-ct-new1 state maint/{p=NR} END{print (p>r && r>0)?1:0}' "$LOG")"
+check "new1 failure names the nodes done" 1 \
+  "$(grep -c 'STOPPED at agentless-mcpgw (ping-devops-curtismuir). Upgraded: agentless-mcpgw-pingid(ping-devops-curtismuir) agentless-mcpgw-pingid(ping-devops-cmuir).' <<<"$out")"
 
 # 2i. Gateway 3 scaled to 0 is reported as skipped; usage shows the Env lines.
 out="$(GW3_INSTALLED=1 GW3_ZERO=1 "$BASEDIR/scripts/se-gateways.sh" upgrade 2>&1)"

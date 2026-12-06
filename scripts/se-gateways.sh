@@ -16,15 +16,16 @@
 #
 # Without --apply, `upgrade` only runs `helm upgrade --dry-run` and checks the render.
 # `secrets` never overwrites an existing secret unless --force, and never prints a value.
-# --apply needs Helm 4. It first checks every node's render, that every Secret the sidecars need exists in
-# each node's namespace, and that both load-balancer pods answer. Then, one node at a time (new1 last):
-# check another node is UP and none is unexpectedly DOWN, park the node in every mcpgw-lb pod,
-# `helm upgrade --wait --rollback-on-failure` (the Deployments use Recreate), mark it ready and
-# `health up`, and wait until every LB pod reports it UP before touching the next node. new1's release
-# owns the LB, whose pods roll on a config change and would forget a runtime park, so new1 is also parked
-# in the LB config for its upgrade (loadBalancer.ownParked=true) and a second upgrade restores the
-# config once it is healthy. A node an operator had parked (MAINT) is upgraded but left parked. If a
-# step fails the run stops, says which nodes are done, and leaves the failed node parked. A pool node or
+# --apply needs Helm 4. Before any change it checks every node's render, that every Secret the sidecars
+# need exists in each node's namespace, and that every node it will upgrade is UP in every mcpgw-lb pod
+# (a parked or DOWN node stops the run: unpark it, or scale it to 0 to skip it), with at least one pool
+# node among them so new1 is never the only one serving. Then, one node at a time (new1 last): check the
+# others are still UP, park the node in every LB pod, `helm upgrade --wait --rollback-on-failure` (the
+# Deployments use Recreate), mark it ready and `health up`, and wait until every LB pod reports it UP.
+# new1's release owns the LB, whose pods roll on a config change and forget a runtime park, so new1 is
+# also parked in the LB config for its upgrade (loadBalancer.ownParked=true) and a second upgrade
+# restores the config once it is healthy. If a step fails the run stops, waits for any LB roll (a Helm
+# rollback can cause one), parks the failed node again and says which nodes are done. A pool node or
 # gateway 3 that is not installed or is scaled to 0 is skipped and never scaled back up; any other helm
 # or kubectl error stops the run.
 # Env: SE_KUBE_CONTEXT (default us), GW1_NS, SECRETS_NS (GW2_NS still accepted), GW1_RELEASE,
@@ -38,11 +39,12 @@ AG="$BASEDIR/pingone-privgateway-helm-main/agentless"
 CHART="$AG/agentless-mcpgw"   # the source dir, never the .tgz: the packaged chart goes stale
 CTX="${SE_KUBE_CONTEXT:-us}"
 GW1_NS="${GW1_NS:-ping-devops-curtismuir}"; GW1_REL="${GW1_RELEASE:-agentless-mcpgw}"
-SECRETS_NS="${SECRETS_NS:-${GW2_NS:-ping-devops-cmuir}}"
+POOL1_NS="${POOL1_NS:-ping-devops-cmuir}"; POOL2_NS="${POOL2_NS:-ping-devops-curtismuir}"
+# `secrets` copies gateway 1's sidecar secrets to pool1's namespace (pool2 shares gateway 1's).
+SECRETS_NS="${SECRETS_NS:-${GW2_NS:-$POOL1_NS}}"
 # Gateway 3 shares gateway 1's namespace (chart nameOverride); it is handled only if installed.
 GW3_REL="${GW3_RELEASE:-agentless-mcpgw3}"
 POOL_REL="${POOL_RELEASE:-agentless-mcpgw-pingid}"
-POOL1_NS="${POOL1_NS:-ping-devops-cmuir}"; POOL2_NS="${POOL2_NS:-ping-devops-curtismuir}"
 # node_state <ns> <release>: prints running, absent (no such release) or zero (scaled to 0). Any other
 # helm or kubectl error returns non-zero, so a flaky API call never passes for "skip" or "running"
 # (an upgrade would scale a Deployment someone set to 0 back up: the overlays say replicaCount: 1).
@@ -94,24 +96,17 @@ lb_set() {  # lb_set <node> <runtime command...> in every LB pod; any reply is a
 }
 # The load balancer's three nodes (gateway1-lb.values.yaml: ownName and peers).
 LB_NODES=(mcpgw-ct-new1 mcpgw-cm-pool1 mcpgw-ct-pool2)
-PARKED_AT_START=" "; SKIPPED_LB=" "
-lb_others_ok() {  # lb_others_ok <node>: before parking it, another node is UP in every LB pod and no
-  # other node is DOWN unless it was skipped or an operator had parked it
-  local node="$1" pod pods n st up
-  pods="$(lb_pods)" || return 1
+SKIPPED_LB=" "; PARKED_BY_RUN=0
+lb_all_up() {  # lb_all_up [except-node]: every node not skipped (and not the exception) is UP in every LB pod
+  local except="${1:-}" pod pods n st
+  pods="$(lb_pods)" || { echo "FAIL could not list $LB_DEPLOY pods" >&2; return 1; }
   [[ -n "$pods" ]] || { echo "FAIL no running $LB_DEPLOY pod" >&2; return 1; }
   for pod in $pods; do
-    up=0
     for n in "${LB_NODES[@]}"; do
-      [[ "$n" == "$node" ]] && continue
-      st="$(lb_node_status "$pod" "$n")" || return 1
-      case "$st" in
-        UP*) up=$((up+1)) ;;
-        MAINT*) ;;
-        *) [[ "$SKIPPED_LB" == *" $n "* ]] || { echo "FAIL $pod: $n is '${st:-unknown}'; not parking $node" >&2; return 1; } ;;
-      esac
+      [[ "$n" == "$except" || "$SKIPPED_LB" == *" $n "* ]] && continue
+      st="$(lb_node_status "$pod" "$n")" || { echo "FAIL $pod: could not read $n" >&2; return 1; }
+      [[ "$st" == UP* ]] || { echo "FAIL $pod: $n is '${st:-unknown}'${except:+; not parking $except}" >&2; return 1; }
     done
-    [[ $up -ge 1 ]] || { echo "FAIL $pod: no other node is UP; not parking $node" >&2; return 1; }
   done
 }
 lb_wait_up() {  # lb_wait_up <node>: every LB pod reports it UP, within about 2 minutes
@@ -194,8 +189,10 @@ lb_rolled() { kubectl --context "$CTX" -n "$GW1_NS" rollout status "deploy/$LB_D
 # checked one by one: this runs inside an `if`, where `set -e` does not apply.
 apply_one() {
   local ns="$1" rel="$2" overlay="$3" node="$4"
+  PARKED_BY_RUN=0
   if [[ "$node" != - ]]; then
-    lb_others_ok "$node" || return 1
+    lb_all_up "$node" || return 1
+    PARKED_BY_RUN=1   # from here on a failure must park it again (set before: a partial park counts)
     lb_set "$node" "state maint" || return 1; echo "     parked $node"
   fi
   if [[ "$rel" == "$GW1_REL" && "$ns" == "$GW1_NS" ]]; then
@@ -209,18 +206,25 @@ apply_one() {
     helm_up "$ns" "$rel" "$overlay" || return 1
   fi
   [[ "$node" != - ]] || return 0
-  if [[ "$PARKED_AT_START" == *" $node "* ]]; then
-    lb_set "$node" "state maint" || return 1
-    echo "     $node was parked before the run: left parked"
-    return 0
-  fi
   lb_set "$node" "state ready" "health up" || return 1
   lb_wait_up "$node" || return 1
   echo "     $node is UP in every $LB_DEPLOY pod"
 }
 
+# repark <node>: after a failure, wait for any LB roll (a Helm rollback of new1 rolls it and drops a
+# runtime park), then park the node again. Says plainly whether that worked.
+repark() {
+  lb_rolled >/dev/null 2>&1 || true
+  if lb_set "$1" "state maint"; then
+    echo "$1 is parked in every $LB_DEPLOY pod. Once it is healthy, in each pod: set server gateways/$1" \
+      "state ready, then health up (doc section E.3)." >&2
+  else
+    echo "WARNING could not park $1 again: check it in each $LB_DEPLOY pod now (doc sections E.3 and F)." >&2
+  fi
+}
+
 cmd_upgrade() {
-  local apply=0 nodes=() skipped=() done_nodes=() pair ns name node rel overlay lbn st pod n
+  local apply=0 nodes=() skipped=() done_nodes=() pair ns name node rel overlay lbn st pools_in=0
   [[ "${1:-}" == "--apply" ]] && apply=1
   # Gateway 3 is no load-balancer peer (parked and scaled to 0 since 2026-10), so it is never parked here.
   st="$(node_state "$GW1_NS" "$GW3_REL")"
@@ -229,13 +233,13 @@ cmd_upgrade() {
   for pair in "$POOL2_NS pool2 mcpgw-ct-pool2" "$POOL1_NS pool1 mcpgw-cm-pool1"; do
     read -r ns name lbn <<<"$pair"
     st="$(node_state "$ns" "$POOL_REL")"
-    if [[ "$st" == running ]]; then nodes+=("$ns $POOL_REL $name.values.yaml $lbn")
+    if [[ "$st" == running ]]; then nodes+=("$ns $POOL_REL $name.values.yaml $lbn"); pools_in=$((pools_in+1))
     else
       echo "SKIP $name ($POOL_REL in $ns): $([[ $st == absent ]] && echo not installed || echo scaled to 0)"
       skipped+=("$name"); SKIPPED_LB+="$lbn "
     fi
   done
-  # new1 last: its release also owns the load balancer. It is always upgraded (it carries the LB).
+  # new1 last: its release also owns the load balancer.
   nodes+=("$GW1_NS $GW1_REL gateway1-lb.values.yaml mcpgw-ct-new1")
 
   # Every check before the first change, so one broken overlay or missing Secret stops the run untouched.
@@ -247,31 +251,24 @@ cmd_upgrade() {
   fi
   [[ "$(helm version --short 2>/dev/null)" =~ ^v([4-9]|[1-9][0-9]) ]] \
     || { echo "FAIL --apply needs Helm 4 or later (--rollback-on-failure); found $(helm version --short 2>&1)" >&2; return 1; }
+  [[ $pools_in -ge 1 ]] || { echo "FAIL no pool node is running, so parking new1 would leave the LB with no node." \
+    "Upgrade new1 by hand in a quiet window (doc section E.1)." >&2; return 1; }
   for ns in $(for node in "${nodes[@]}"; do echo "${node%% *}"; done | sort -u); do check_secrets "$ns"; done
-  [[ -n "$(lb_pods)" ]] || { echo "FAIL no running $LB_DEPLOY pod" >&2; return 1; }
-  for pod in $(lb_pods); do
-    for n in "${LB_NODES[@]}"; do
-      st="$(lb_node_status "$pod" "$n")"
-      [[ -n "$st" ]] || { echo "FAIL $pod does not know node $n" >&2; return 1; }
-      [[ "$st" != MAINT* ]] || PARKED_AT_START+="$n "
-    done
-  done
-  echo "OK   every $LB_DEPLOY pod answers and knows each node"
-  [[ "$PARKED_AT_START" == " " ]] || echo "NOTE parked before the run, and left parked:$PARKED_AT_START"
+  lb_all_up || { echo "FAIL every node must be UP in every $LB_DEPLOY pod before --apply: unpark it, or scale it" \
+    "to 0 to skip it (doc section E.3)." >&2; return 1; }
+  echo "OK   every node is UP in every $LB_DEPLOY pod"
 
   for node in "${nodes[@]}"; do
     read -r ns rel overlay lbn <<<"$node"
     echo "---- upgrading $rel ($ns)"
     if ! apply_one "$ns" "$rel" "$overlay" "$lbn"; then
       echo "STOPPED at $rel ($ns). Upgraded: ${done_nodes[*]:-none}." >&2
-      [[ "$lbn" == - ]] || echo "$lbn may still be parked; once it is healthy, in each $LB_DEPLOY pod:" \
-        "set server gateways/$lbn state ready, then health up (doc section E.3)." >&2
+      # Only a node this run parked: re-parking one it never touched would take a serving node out.
+      [[ "$lbn" == - || "$PARKED_BY_RUN" -ne 1 ]] || repark "$lbn"
       return 1
     fi
     done_nodes+=("$rel($ns)")
   done
-  # new1's upgrade rolled the LB pods, which forget runtime parks: park again what was parked before.
-  for n in $PARKED_AT_START; do lb_set "$n" "state maint"; done
   echo "Upgraded: ${done_nodes[*]}"
   [[ ${#skipped[@]} -eq 0 ]] || echo "WARNING skipped: ${skipped[*]}"
 }
