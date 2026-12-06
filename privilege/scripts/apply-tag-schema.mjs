@@ -147,7 +147,7 @@ const FAMILIES = [
   },
   {
     name: 'tag-map-key-llm',
-    regex: '^(anthropic|openai|ollama|groq|llama\\.cpp|meta\\.[a-z0-9.-]+|pgc-agent-llm|lab-semantic-cache-llm-key|LM-Stuidio|audit-test|local)$',
+    regex: '^(anthropic|openai|ollama|groq|llama\\.cpp|meta\\.[a-z0-9.-]+|pgc-agent-llm|lab-semantic-cache-llm-key|lab-model-fallback-llm-key|lab-model-armor-llm-key|lab-meridian-llm(-limited|-guarded)?-key|LM-Stuidio|audit-test|local)$',
     tags: { env: 'demo', source: 'ai-demo2', capability: 'llm-proxy', protection: 'governed' },
   },
   {
