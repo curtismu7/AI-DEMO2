@@ -21,7 +21,7 @@ Related: [CURRENT-CONFIGURATION.md](CURRENT-CONFIGURATION.md), [LESSONS-LEARNED.
 | Node | Helm release / Deployment | Namespace | Direct public host | Sidecar MCP servers in its pod |
 | --- | --- | --- | --- | --- |
 | `mcpgw-ct-new1` | `agentless-mcpgw` / `agentless-mcpgw` (the same release renders the load balancer) | `ping-devops-curtismuir` | none of its own: `mcpgw.ai-demo…` reaches it through the load balancer | 8: `mcp-brave`, `mcp-grafana`, `mcp-banking-rest`, `mcp-pingone`, `mcp-openapi-banking`, `mcp-promptguard`, `guardrail-probe`, `opensearch-mcp-server` |
-| `mcpgw-cm-pool1` | `agentless-mcpgw-pingid` | `ping-devops-cmuir` | `mcpgw-pingid.ai-demo.ping-devops.com` | 7, since 2026-12-06: the same `localhost` sidecars as new1 (`mcp-brave`, `mcp-grafana`, `mcp-banking-rest`, `mcp-pingone`, `mcp-openapi-banking`, `mcp-promptguard`, `guardrail-probe`); its `mcp-banking-rest` keeps its own upstream (section C) |
+| `mcpgw-cm-pool1` | `agentless-mcpgw-pingid` | `ping-devops-cmuir` | `mcpgw-pingid.ai-demo.ping-devops.com` | 7, since 2026-12-06: the same `localhost` sidecars as new1 (`mcp-brave`, `mcp-grafana`, `mcp-banking-rest`, `mcp-pingone`, `mcp-openapi-banking`, `mcp-promptguard`, `guardrail-probe`), with the same banking upstream (section C) |
 | `mcpgw-ct-pool2` | `agentless-mcpgw-pingid` | `ping-devops-curtismuir` | `mcpgw-pingid3.ai-demo.ping-devops.com` | 7, since 2026-12-06: the same `localhost` sidecars as new1 |
 
 Every node pod also runs `log-tailer`, which ships the gateway's log lines to the `gateway-events` index of
@@ -163,7 +163,9 @@ only that one env value. Both namespaces' `banking-rest-secrets` hold the same `
 also admits pool2's pods (`app=agentless-mcpgw-pingid`); the cluster does not enforce NetworkPolicy today, so
 this matters only if enforcement is switched on.
 
-A new sidecar now has to go on all three releases, or its app fails on the nodes without it.
+A new sidecar has to go on all three releases, or its app fails on the nodes without it. Since 2026-12-06
+that is one edit: add it to `sidecars.values.yaml`, and `scripts/se-gateways.sh upgrade --apply` gives it to
+every node (section E.1).
 
 ## D. Shared Redis
 
@@ -177,17 +179,39 @@ rotation order: section 00b (its commands name the deleted gateway 2; use the re
 
 ## E. Operating it
 
-1. **Where the settings live.** new1 and the load balancer: `gateway1-lb.values.yaml` plus
-   `sidecars.values.yaml`, applied by `scripts/se-gateways.sh upgrade` (dry run) and `upgrade --apply`.
-   pool1 and pool2 have **no overlay file in this repo**: their `meshPort`, `gatewayHostname`,
-   `hostPathSuffix` (pool2), Redis and OIDC settings exist only in the live Helm values. Change them with
-   `helm upgrade --reuse-values` and a values file holding only the change, after a dry run and a rendered
-   diff against `helm get manifest`.
+1. **Where the settings live.** Every node gets `sidecars.values.yaml` (the sidecar list, pull secrets,
+   Redis) and then its own overlay in `pingone-privgateway-helm-main/agentless/`: `gateway1-lb.values.yaml`
+   (new1 and the load balancer), `pool1.values.yaml`, `pool2.values.yaml`. A pool overlay restates its
+   host, `meshPort`, `gatewayHostname`, `hostPathSuffix` (pool2), image tag, and the landing page (off) and
+   size that `sidecars.values.yaml` would otherwise set to new1's. Secrets (enrollment token, OIDC client,
+   log-shipping auth) are in no file and come from `--reuse-values`. `scripts/se-gateways.sh upgrade`
+   dry-runs every node and checks each render has every sidecar. `upgrade --apply` (Helm 4) changes
+   nothing until it has checked every render, that each node's namespace has every Secret the sidecars
+   need (including `privilege-redis-url`), and that every node it will upgrade is UP in both `mcpgw-lb`
+   pods, with as many LB pods running as the Deployment wants: a parked or DOWN node stops it (unpark it, or scale it to 0 so it is skipped). Then, for pool2,
+   pool1 and new1 last, one at a time: check the other nodes are still UP, park the node in both LB pods,
+   `helm upgrade --wait --rollback-on-failure` (the Deployments use `Recreate`, so the node is down for a
+   minute or two), `state ready` and `health up`, then let 25 s of real LB health checks run (every 10 s,
+   DOWN after 2 failures) and require exactly `UP` in both pods (`UP 1/2` is a node already failing).
+   new1's release owns the LB, whose pods roll on any config change and forget a runtime park, so new1 is
+   upgraded with `loadBalancer.ownParked=true` (without rollback, so a failure leaves it parked in the
+   config) and then again without it once its pod is Ready (two LB rolls; item 6 found an LB roll alone causes no
+   `503`). Spec: `docs/superpowers/specs/2026-12-06-se-gateways-three-node-upgrade.md`. A failure stops the run and names the nodes already done; if the run had
+   parked the failed node, it waits for any LB roll (a Helm rollback of new1 causes one) and parks it again.
+   If new1 fails after its second upgrade, the run first parks it in the config again
+   (`ownParked=true`), so the park survives an LB pod restart; the next `se-gateways.sh upgrade` restores it.
+   A pool node (or gateway 3) that is not installed or is scaled to 0 is skipped and never scaled back up.
+   With no pool node running, `--apply` refuses, since parking new1 would leave no node: upgrade new1 by
+   hand in a quiet window. Any other helm or kubectl error stops the run. Recorded 2026-12-06: with the overlays, a server dry run
+   of each pool against its live manifest changed only the five sidecar images and the added
+   `ghcr-pull-curtismu7` pull secret that main already pins for new1 (#3739). For anything else, use
+   `helm upgrade --reuse-values` with a values file holding only the change, after a dry run and a rendered
+   diff against `helm get manifest`, and put the change in the node's overlay in the same PR.
 2. **Upgrading the gateway image.** One node at a time, least traffic first, image tag only; back up, dry-run
    the diff (it must be one image line), check every sidecar image can be pulled, apply, test the node's own
    host, promote it. The recipe and each roll are in the AI-DEMO-Standalone inventory. Raise
-   `image.tag` in `gateway1-lb.values.yaml` in the same change, or the next `se-gateways.sh upgrade --apply`
-   downgrades new1. Pin a version, never `latest`.
+   `image.tag` in `gateway1-lb.values.yaml`, `pool1.values.yaml` and `pool2.values.yaml` in the same change,
+   or the next `se-gateways.sh upgrade --apply` downgrades the nodes you left out. Pin a version, never `latest`.
 3. **Park, unpark and promote at runtime.** In **each** `mcpgw-lb` pod:
    `echo "set server gateways/<node> state maint" | nc 127.0.0.1 9999` (park),
    `state ready` (unpark), `health up` (skip the 10-minute hold after a restart; without it a restarted
@@ -232,7 +256,6 @@ rotation order: section 00b (its commands name the deleted gateway 2; use the re
 
 - A sidecar-backed app called through each node with a real client (the port probe shows they listen).
 - A full browser sign-in through PingOne on an app that hashes to each node.
-- pool1's and pool2's settings are not in the repo (section E.1).
 - Gateway 3 (`agentless-mcpgw3`) is still installed at 0 replicas on an old tenant: uninstall it (section E.5)
   or keep it.
 - Ask Ping: is several nodes in one mesh cluster the supported HA layout; is `MCPGW_REDIS_URL` supported, and
@@ -248,6 +271,7 @@ enrollment tokens are single-use. The SE cluster is shared: remove what you are 
 | Change | Where |
 | --- | --- |
 | Part 1 rewritten around the three-node pool; the two-gateway record moved to Part 2 | 2026-12-05, this PR |
+| pool1 and pool2 overlays (`pool1.values.yaml`, `pool2.values.yaml`) in the repo; `se-gateways.sh` upgrades all three nodes (E.1, E.2) | 2026-12-06 |
 
 # Part 2: history, the two-gateway era (2026-10-03 to 2026-12-05)
 

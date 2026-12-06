@@ -62,9 +62,10 @@ section 00). What it changes:
   (nothing is forwarded now; "The mesh forwards" and "Watch `Error connecting`" are history).
   Pinning, in-memory sign-in state, Helm 4 and `--reuse-values` still apply as written.
 - **Keeping the nodes in step is scripted:** `scripts/se-gateways.sh secrets` copies the
-  sidecar secrets from gateway 1's namespace to gateway 2's (never overwrites without
-  `--force`, never prints a value); `scripts/se-gateways.sh upgrade` dry-run-renders both
-  releases and aborts if a sidecar would be dropped; add `--apply` to upgrade. Also
+  sidecar secrets from gateway 1's namespace to `ping-devops-cmuir` (never overwrites without
+  `--force`, never prints a value); `scripts/se-gateways.sh upgrade` dry-run-renders all three
+  nodes (new1, pool1, pool2: `sidecars.values.yaml` plus each node's overlay) and aborts if a
+  sidecar would be dropped; add `--apply` to upgrade them one at a time (since 2026-12-06). Also
   `./run-pingaws.sh gateways ...`. Tested by `scripts/test-se-gateways.sh`.
 
 How it fits together, and the traps, each one hit on 2026-10-03:

@@ -1,4 +1,7 @@
-# Every MCP sidecar that runs inside the agentless-mcpgw pod, in one place.
+# Every MCP sidecar that runs inside each gateway node's pod, in one place. All three nodes get this file
+# (new1 release agentless-mcpgw, pool1 and pool2 release agentless-mcpgw-pingid), each followed by its own
+# overlay (gateway1-lb.values.yaml, pool1.values.yaml, pool2.values.yaml). `scripts/se-gateways.sh upgrade`
+# applies both to every node; the single-release command below is for new1 by hand.
 #
 # WHY THIS FILE EXISTS
 # `extraContainers` is a LIST. Helm REPLACES a list wholesale on
@@ -8,12 +11,21 @@
 # Until now the only copy of this list lived in the cluster, recoverable only
 # via `helm get values`. Now it is in git, and an upgrade restates all of it.
 #
-# ALWAYS upgrade with this file, never with --set on a list index:
+# ALWAYS upgrade with this file, never with --set on a list index. The normal way covers every node,
+# checks first, and parks each node in the load balancer while it restarts:
+#
+#   scripts/se-gateways.sh upgrade            # dry run
+#   scripts/se-gateways.sh upgrade --apply
+#
+# By hand, ALWAYS add the node's own overlay after this file (gateway1-lb.values.yaml for new1,
+# pool1.values.yaml / pool2.values.yaml for the pools); without it a pool gets new1's landing page and
+# size. new1 by hand:
 #
 #   helm upgrade agentless-mcpgw \
 #     pingone-privgateway-helm-main/agentless/agentless-mcpgw/ \
 #     -n ping-devops-curtismuir --reuse-values \
-#     -f pingone-privgateway-helm-main/agentless/sidecars.values.yaml
+#     -f pingone-privgateway-helm-main/agentless/sidecars.values.yaml \
+#     -f pingone-privgateway-helm-main/agentless/gateway1-lb.values.yaml
 #
 # VERIFY THE RENDER FIRST — `helm get values` will happily report values a
 # stale template never consumed, so it is not proof:
@@ -298,7 +310,8 @@ extraContainers:
 # ("27 Insufficient cpu"). Limits are unchanged, so bursts are still allowed; the startup
 # burst was not measured, so raise the request if a gateway is throttled when it starts.
 # 2026-10-21: cpu 250m -> 105m (3x the 34m max of three snapshots on both gateways) while the
-# SE cluster was CPU-saturated; see docs/runbooks/se-cpu-rightsizing.md.
+# SE cluster was CPU-saturated; see docs/runbooks/se-cpu-rightsizing.md. This is new1's size: pool1 and
+# pool2 set their own in pool1.values.yaml / pool2.values.yaml, applied after this file.
 resources:
   requests:
     cpu: 105m
@@ -307,7 +320,7 @@ resources:
     cpu: "2"
     memory: 4Gi
 
-# Shared token store for BOTH gateway releases (this file is applied to each).
+# Shared token store for every gateway node (this file is applied to each).
 # Without it a gateway restart forgets every registered client, and a client
 # registered on one gateway is unknown to the other. Each namespace needs a Secret
 # with this name holding MCPGW_REDIS_URL under `url` (see privilege/redis-canary/

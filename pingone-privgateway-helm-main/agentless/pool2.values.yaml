@@ -1,0 +1,64 @@
+# pool2 overlay (no secrets): node mcpgw-ct-pool2, release agentless-mcpgw-pingid in ping-devops-curtismuir
+# (the same namespace as new1), public host mcpgw-pingid3.ai-demo.ping-devops.com. One of the three nodes behind
+# mcpgw-lb (privilege/GATEWAY-LOAD-BALANCER.md section A).
+#
+# Applied AFTER sidecars.values.yaml, which gives this node the same seven localhost sidecars and pull
+# secrets as new1; this file then restates what this node keeps of its own. scripts/se-gateways.sh does both:
+#
+#   scripts/se-gateways.sh upgrade            # dry run and render check of every node
+#   scripts/se-gateways.sh upgrade --apply    # upgrades each node in turn, waiting for each
+#
+# By hand (from the repo root, against the chart source directory, never the .tgz). Park the node in both
+# mcpgw-lb pods first (doc section E.3), and check it is not scaled to 0 on purpose: this file says
+# replicaCount: 1, so the upgrade would start it again
+# (kubectl --context us -n ping-devops-curtismuir get deploy agentless-mcpgw-pingid).
+#
+#   helm upgrade agentless-mcpgw-pingid pingone-privgateway-helm-main/agentless/agentless-mcpgw/ \
+#     --kube-context us -n ping-devops-curtismuir --reuse-values \
+#     -f pingone-privgateway-helm-main/agentless/sidecars.values.yaml \
+#     -f pingone-privgateway-helm-main/agentless/pool2.values.yaml
+#
+# Secrets stay in the live release and come through --reuse-values: proxyToken, the OIDC client secret and
+# URLs, the log-shipping auth Secrets (OpenSearch and Cribl). A fresh install needs them too (section E.4).
+# Recorded from the live values on 2026-12-06 (revision 12).
+
+nameOverride: agentless-mcpgw-pingid
+replicaCount: 1
+
+# Raise together with gateway1-lb.values.yaml and pool1.values.yaml; never `latest`.
+image:
+  tag: v1.261204
+
+hostname: mcpgw-pingid3.ai-demo.ping-devops.com
+oidc:
+  serverUrl: https://mcpgw-pingid3.ai-demo.ping-devops.com
+
+# Peers dial this node at <gatewayHostname>:8690, its in-cluster Service name.
+meshPort: 8690
+gatewayHostname: agentless-mcpgw-pingid.ping-devops-curtismuir.svc.cluster.local
+# Host directories are named <nameOverride><hostPathSuffix>. pool1 has the same nameOverride and no suffix,
+# so this suffix keeps pool2's directories (and logs) apart from pool1's when both land on one worker.
+hostPathSuffix: -ping-devops-curtismuir
+
+# Its own ingress for its own host; new1's release owns the load balancer, OpenSearch and the landing page.
+ingress:
+  enabled: true
+frontService: ""
+loadBalancer:
+  enabled: false
+opensearch:
+  enabled: false
+opensearchMcpServer:
+  enabled: false
+# sidecars.values.yaml turns the landing page on for new1; this node never had one.
+landingPage:
+  enabled: false
+
+# Its own size; sidecars.values.yaml carries new1's (105m / 2 CPU / 4Gi).
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: 1
+    memory: 2Gi
