@@ -1,6 +1,6 @@
 # Model fallback setup (privilege-model-fallback-LAB Real mode)
 
-**Status:** prepared 2026-12-05; the key does not exist yet. Nothing below has been run against the gateway.
+**Status:** key created by the owner 2026-12-06. One bounded Real call through the lab that day: HTTP 200, `gpt-4o-mini-2024-07-18` answered, no `x-llmgw-model-fallback` header (the primary served). Fallback itself is not yet observed (see Not verified).
 
 privilege-model-fallback-LAB's Real mode sends one bounded, non-streaming request to the AI Gateway's OpenAI lane (`/llm/openai/v1/chat/completions`) with a lab-owned LLM key, and shows only what came back: status, reply, usage and the `x-llmgw-model-fallback` / served-model headers. It never invents an internal gateway decision.
 
