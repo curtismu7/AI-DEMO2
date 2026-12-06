@@ -22,8 +22,9 @@ tokens of a long text.
    sorted, 10 s batched, 5.1 s one by one). A result count that differs from the window count raises.
 5. `server.py`, the wire contract, the demo override, the engine switch, the rails and the NeMo engine are
    unchanged: the existing `test_server.py` cases pass (one fake now takes the new call shape).
-6. `sidecars.values.yaml` gives `mcp-promptguard` a memory limit (1536Mi) and request (640Mi, idle is 555Mi),
-   and no CPU limit.
+6. No `sidecars.values.yaml` change here. The memory limit (1536Mi, request 640Mi; idle 555Mi, peak 661Mi)
+   and a CPU request ship in the same follow-up as the new image pin: under the limit, the old image's code
+   (over 3 GiB at 40 KB) would be OOM-killed and take its gateway pod out of the load balancer (review).
 7. Live check after deploy (owner's go): 1/10/40 KB probes on each node finish in about 1-2 s with SAFE, and an
    injection at the start or the end of a 40 KB prompt is flagged.
 8. The image is rebuilt by hand (the CI build map has no promptguard entry; the live tag was pushed by hand on
@@ -31,7 +32,10 @@ tokens of a long text.
 
 ## Unhappy paths
 - An injection in the middle of a long text (outside both windows) is not seen. Accepted by the owner; covering
-  it means scanning in chunks, much slower.
+  it means scanning in chunks, much slower. It starts at 511 tokens (about 2 KB): 254 tokens of filler on each
+  side of an injection hide it. Wider windows (510 tokens each) would cover texts up to about 1020 tokens fully,
+  at about twice the cost on long texts; owner's call.
+- Concurrent inspections queue behind one lock, so real latency is the per-call time times the queue depth.
 - The classifier raises: `/inspect` still returns 502 and the gateway's Fail Closed setting decides.
 - An empty or whitespace text is skipped, as before; a call with no checkable text never calls the model.
 - A very long text: only tokenisation scales with its length; the model always sees at most 512 tokens.
@@ -40,7 +44,7 @@ tokens of a long text.
 
 ## Out of scope
 Fail Closed or TimeoutMS on the keys (a later owner decision, after re-measuring), the NeMo engine's own
-truncation (opt-in, not in the deployed image), a smaller or quantized model (int8 dynamic quantization fails
+truncation (opt-in, not in the deployed image; TECH_DEBT.md), a smaller or quantized model (int8 dynamic quantization fails
 on these nodes: "unknown architecture").
 
 ## Protected / must not break

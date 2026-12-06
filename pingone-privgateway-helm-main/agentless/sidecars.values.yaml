@@ -254,15 +254,6 @@ extraContainers:
         port: 8086
       initialDelaySeconds: 15
       periodSeconds: 10
-    # Idle 555Mi; peak 661Mi with 200 KB prompts once the model reads at most 512 tokens per window
-    # (measured 2026-12-06). Before that fix one 40 KB prompt took over 3Gi, so the limit keeps a regression
-    # from eating the node. No CPU limit: the model is CPU-bound and every millisecond counts against the
-    # gateway's inspector timeout.
-    resources:
-      requests:
-        memory: 640Mi
-      limits:
-        memory: 1536Mi
 
   # CONTRACT DISCOVERY, TEMPORARY. Point the console's External Guardrail
   # "ML Sidecar URL" at http://localhost:8085/inspect, make one governed call,
