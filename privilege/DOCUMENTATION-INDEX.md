@@ -45,6 +45,7 @@ An in-app copy of this index is served at `/privilege-docs-index` in the demo UI
 | [Aggregate apps](GATEWAY-AGGREGATE-APPS.md) | Drive (SE) | Many MCP servers behind one address: the `<member>__<tool>` prefix, granting tools, the two layers of access, the errors an aggregate returns (tested live 2026-10-04) |
 | [Load balancer & second gateway](GATEWAY-LOAD-BALANCER.md) | — | Two gateways as nodes of one mesh cluster: one app registration serves both, a shared token store, and the failover behavior after the fix |
 | [Semantic cache setup](SEMANTIC-CACHE-SETUP.md) | — | The gateway's semantic cache working on the SE cluster: the stand-in encoder and Redis we run, the live hit and miss results, the wrong-answer case for opposite requests, and what is not verified |
+| [Model fallback setup](MODEL-FALLBACK-SETUP.md) | — | The lab-owned OpenAI key with a fallback model that privilege-model-fallback-LAB's Real mode calls: console steps, the lab settings, Bitwarden, and what is not verified |
 | [Building an agent the gateway can front](GATEWAY-BUILDING-AN-AGENT-THE-GATEWAY-CAN-FRONT.md) | Drive (SE) | The agent's side of A2A: the card, the JSON-RPC endpoint, which credential each auth mode delivers, refusing other paths, error codes, the direct door (tested live 2026-10-03) |
 
 ## Gateway — agent-to-agent (A2A)
