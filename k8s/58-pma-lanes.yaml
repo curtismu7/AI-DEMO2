@@ -40,8 +40,10 @@
 #   The lane forwards the message to the Privilege LLM gateway (Anthropic path) under a
 #   bounded tool-protocol system prompt, parses the model reply as strict JSON and echoes
 #   only well-formed tool calls (at most 4). It executes nothing itself: the LAB validates
-#   every call against its five-tool registry and runs it. Upstream failures are explicit
-#   502s — never a fabricated reply, never a mock substitution.
+#   every call against its five-tool registry and runs it. An upstream 429 gets ONE retry
+#   after at most 2 seconds (lower Retry-After values are honored); other failures are not
+#   retried. An unanswered/repeated failure stays an explicit 502 — never a fabricated reply,
+#   never a mock substitution.
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -186,6 +188,7 @@ data:
     const GW_KEY = process.env.AGENT_UPSTREAM_KEY || '';
     if (!GW_KEY) console.log('pma-agent: no AGENT_UPSTREAM_KEY — every request will answer 502 upstream_unconfigured');
     const TIMEOUT_MS = 15000;
+    const RETRY_LIMIT_MS = 2000;
     const MAX_CALLS = 4;
     const TOOLS = ['explain', 'run_scenario', 'configure_key', 'run_prompt', 'reset_demo'];
     const SYSTEM = [
@@ -201,6 +204,23 @@ data:
       'explanation and add the matching tool calls. Never invent tool names or arguments.',
     ].join('\n');
     let n = 0;
+    // One bounded retry for the virtual key's transient RPM window. Never retry a policy,
+    // authentication, model or timeout refusal, and never substitute a fabricated reply.
+    const requestUpstream = (payload) => fetch(`${GW_BASE}/v1/messages`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${GW_KEY}`, 'content-type': 'application/json', 'anthropic-version': '2023-06-01' },
+      body: payload, signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    const requestWithRateRetry = async (payload) => {
+      const upstream = await requestUpstream(payload);
+      if (upstream.status !== 429) return upstream;
+      await upstream.text(); // permit the connection to be reclaimed before the retry
+      const retryAfter = upstream.headers.get('retry-after')?.trim();
+      const seconds = retryAfter === undefined || retryAfter === '' ? Number.NaN : Number(retryAfter);
+      const waitMs = Number.isFinite(seconds) && seconds >= 0 ? Math.min(seconds * 1000, RETRY_LIMIT_MS) : 250;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      return requestUpstream(payload);
+    };
 
     const server = http.createServer((req, res) => {
       const requestId = `pma-agent-${Date.now().toString(36)}-${++n}`;
@@ -240,11 +260,7 @@ data:
         });
         const started = Date.now();
         try {
-          const upstream = await fetch(`${GW_BASE}/v1/messages`, {
-            method: 'POST',
-            headers: { authorization: `Bearer ${GW_KEY}`, 'content-type': 'application/json', 'anthropic-version': '2023-06-01' },
-            body: payload, signal: AbortSignal.timeout(TIMEOUT_MS),
-          });
+          const upstream = await requestWithRateRetry(payload);
           const raw = await upstream.text();
           if (!upstream.ok) {
             res.writeHead(502, { 'content-type': 'application/json' });
