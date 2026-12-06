@@ -70,7 +70,17 @@ REQUIRED_SECRETS=("${SECRETS[@]}" privilege-redis-url)
 
 # The load balancer (rendered by new1's release) and its runtime API on 127.0.0.1:9999 in each pod.
 LB_DEPLOY="mcpgw-lb"
-lb_pods() {  # running, not terminating
+lb_pods() {  # every LB pod, running and not terminating; fails unless there are as many as the Deployment
+  # wants, so a park or an UP check never quietly covers only some of them (a missing pod would start from
+  # the config, without the runtime park)
+  local want have
+  want="$(kubectl --context "$CTX" -n "$GW1_NS" get "deploy/$LB_DEPLOY" -o jsonpath='{.spec.replicas}')" || return 1
+  have="$(lb_running_pods)" || return 1
+  [[ "$want" =~ ^[1-9][0-9]*$ && "$(wc -w <<<"$have" | tr -d ' ')" == "$want" ]] \
+    || { echo "FAIL $LB_DEPLOY has $(wc -w <<<"$have" | tr -d ' ') running pod(s), wants ${want:-?}" >&2; return 1; }
+  echo "$have"
+}
+lb_running_pods() {
   kubectl --context "$CTX" -n "$GW1_NS" get pods -l "app=$LB_DEPLOY" -o json | python3 -c '
 import json, sys
 for p in json.load(sys.stdin)["items"]:
@@ -97,7 +107,7 @@ lb_set() {  # lb_set <node> <runtime command...> in every LB pod; any reply is a
 }
 # The load balancer's three nodes (gateway1-lb.values.yaml: ownName and peers).
 LB_NODES=(mcpgw-ct-new1 mcpgw-cm-pool1 mcpgw-ct-pool2)
-SKIPPED_LB=" "; PARKED_BY_RUN=0
+SKIPPED_LB=" "; PARKED_BY_RUN=0; NEW1_CONFIG_UNPARKED=0
 lb_all_up() {  # lb_all_up [except-node]: every node not skipped (and not the exception) is UP in every LB pod
   local except="${1:-}" pod pods n st
   pods="$(lb_pods)" || { echo "FAIL could not list $LB_DEPLOY pods" >&2; return 1; }
@@ -204,13 +214,16 @@ apply_one() {
   fi
   if [[ "$rel" == "$GW1_REL" && "$ns" == "$GW1_NS" ]]; then
     # The LB pods may roll in this upgrade, and new pods would route to new1 while it restarts: park it in
-    # the config too, then restore the config (a second LB roll) once new1 is healthy.
+    # the config too, then restore the config (a second LB roll) once new1's pod is Ready. Ready is the
+    # Kubernetes probe, not the LB's check: if new1 is Ready but failing, the new LB pods can send it
+    # clients for up to about 20 s (2 checks) before the wait below fails and new1 is parked again.
     # No rollback on this first one: rolling back would restore a config without the park and route to
     # new1 while it is down. A failure leaves new1 parked in the config. The second one rolls back to this
     # parked revision, which is also safe.
     helm_up "$ns" "$rel" "$overlay" --set loadBalancer.ownParked=true || return 1
     lb_rolled || return 1
     helm_up "$ns" "$rel" "$overlay" --rollback-on-failure || return 1
+    NEW1_CONFIG_UNPARKED=1   # from here a failure must park new1 in the config again (repark)
     lb_rolled || return 1
   else
     helm_up "$ns" "$rel" "$overlay" --rollback-on-failure || return 1
@@ -225,6 +238,17 @@ apply_one() {
 # runtime park), then park the node again. Says plainly whether that worked.
 repark() {
   lb_rolled >/dev/null 2>&1 || true
+  # new1 after its second upgrade: the config no longer parks it, and a runtime park is lost when an LB pod
+  # restarts. Park it in the config again (an LB-only change: new1's own pod does not restart).
+  if [[ "$1" == mcpgw-ct-new1 && "$NEW1_CONFIG_UNPARKED" -eq 1 ]]; then
+    if helm_up "$GW1_NS" "$GW1_REL" gateway1-lb.values.yaml --set loadBalancer.ownParked=true && lb_rolled; then
+      echo "mcpgw-ct-new1 is parked in the LB config again (loadBalancer.ownParked=true); a later" \
+        "se-gateways.sh upgrade restores the config." >&2
+    else
+      echo "WARNING could not park mcpgw-ct-new1 in the LB config again; a runtime park follows, which an LB pod" \
+        "restart undoes." >&2
+    fi
+  fi
   if lb_set "$1" "state maint"; then
     echo "$1 is parked in every $LB_DEPLOY pod. Once it is healthy, in each pod: set server gateways/$1" \
       "state ready, then health up (doc section E.3)." >&2
@@ -290,7 +314,7 @@ cmd_status() {
   if gw3_installed; then pairs+=("$GW1_NS $GW3_REL agentless-mcpgw3"); fi
   for pair in "${pairs[@]}"; do
     read -r ns rel app <<<"$pair"
-    helm --kube-context "$CTX" -n "$ns" list -f "^${rel}\$" 2>&1 | tail -n +2
+    helm --kube-context "$CTX" -n "$ns" list -f "^${rel}\$" 2>&1 | tail -n +2 || true
     kubectl --context "$CTX" -n "$ns" get pods -l app="$app" --no-headers 2>&1 || true
   done
 }

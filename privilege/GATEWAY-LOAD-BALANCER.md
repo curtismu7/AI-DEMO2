@@ -188,16 +188,18 @@ rotation order: section 00b (its commands name the deleted gateway 2; use the re
    dry-runs every node and checks each render has every sidecar. `upgrade --apply` (Helm 4) changes
    nothing until it has checked every render, that each node's namespace has every Secret the sidecars
    need (including `privilege-redis-url`), and that every node it will upgrade is UP in both `mcpgw-lb`
-   pods: a parked or DOWN node stops it (unpark it, or scale it to 0 so it is skipped). Then, for pool2,
+   pods, with as many LB pods running as the Deployment wants: a parked or DOWN node stops it (unpark it, or scale it to 0 so it is skipped). Then, for pool2,
    pool1 and new1 last, one at a time: check the other nodes are still UP, park the node in both LB pods,
    `helm upgrade --wait --rollback-on-failure` (the Deployments use `Recreate`, so the node is down for a
    minute or two), `state ready` and `health up`, then let 25 s of real LB health checks run (every 10 s,
    DOWN after 2 failures) and require exactly `UP` in both pods (`UP 1/2` is a node already failing).
    new1's release owns the LB, whose pods roll on any config change and forget a runtime park, so new1 is
    upgraded with `loadBalancer.ownParked=true` (without rollback, so a failure leaves it parked in the
-   config) and then again without it once healthy (two LB rolls; item 6 found an LB roll alone causes no
+   config) and then again without it once its pod is Ready (two LB rolls; item 6 found an LB roll alone causes no
    `503`). Spec: `docs/superpowers/specs/2026-12-06-se-gateways-three-node-upgrade.md`. A failure stops the run and names the nodes already done; if the run had
    parked the failed node, it waits for any LB roll (a Helm rollback of new1 causes one) and parks it again.
+   If new1 fails after its second upgrade, the run first parks it in the config again
+   (`ownParked=true`), so the park survives an LB pod restart; the next `se-gateways.sh upgrade` restores it.
    A pool node (or gateway 3) that is not installed or is scaled to 0 is skipped and never scaled back up.
    With no pool node running, `--apply` refuses, since parking new1 would leave no node: upgrade new1 by
    hand in a quiet window. Any other helm or kubectl error stops the run. Recorded 2026-12-06: with the overlays, a server dry run

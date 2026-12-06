@@ -34,13 +34,15 @@ EOF
 # destination already has brave-secrets. Two load-balancer pods know the three nodes, all UP.
 # Knobs: POOL1_SCALED_0, GW3_ZERO, DEPLOY_ERR (get deploy fails), MISSING_SECRET=<ns>:<name> (absent from
 # the pre-apply secret check), LB_EXEC_FAIL (exec into the LB fails), LB_STUCK_DOWN=<node> (DOWN once upgraded),
-# LB_PARKED=<node> (MAINT, parked by an operator), LB_DOWN=<node> (DOWN from the start). A pool that is
+# LB_PARKED=<node> (MAINT, parked by an operator), LB_DOWN=<node> (DOWN from the start), LB_REPLICAS (how
+# many pods the LB Deployment wants; 2 run), NEW1_DOWN_LATE (new1 DOWN after its second upgrade). A pool that is
 # absent (POOLS_ABSENT) or at 0 (POOL1_SCALED_0) reads DOWN, as the real LB shows a peer with no pod.
 cat > "$STUB/kubectl" <<'EOF'
 #!/bin/bash
 echo "kubectl $*" >> "$LOG"
 case "$*" in
   *" apply "*) cat >/dev/null ;;
+  *"get deploy/mcpgw-lb "*) echo "${LB_REPLICAS:-2}" ;;   # the LB Deployment wants 2 pods unless LB_REPLICAS
   *"get deploy "*) [ -n "${DEPLOY_ERR:-}" ] && exit 1
       [ -n "${POOL1_SCALED_0:-}" ] && [[ "$*" == *"-n ping-devops-cmuir "*"agentless-mcpgw-pingid"* ]] && { echo 0; exit 0; }
       [ -n "${GW3_ZERO:-}" ] && [[ "$*" == *"get deploy agentless-mcpgw3 "* ]] && { echo 0; exit 0; }
@@ -61,6 +63,9 @@ case "$*" in
           [ -n "${POOLS_ABSENT:-}" ] && [ "$n" != mcpgw-ct-new1 ] && st=DOWN
           [ -n "${POOL1_SCALED_0:-}" ] && [ "$n" = mcpgw-cm-pool1 ] && st=DOWN
           [ "${LB_FAILING:-}" = "$n" ] && st="UP 1/2"     # failed one check, on its way DOWN
+          # NEW1_DOWN_LATE: new1 fails its checks only after its second (config-unparked) upgrade
+          [ -n "${NEW1_DOWN_LATE:-}" ] && [ "$n" = mcpgw-ct-new1 ] \
+            && grep '^helm upgrade agentless-mcpgw ' "$LOG" | grep -qv ownParked=true && st=DOWN
           # LB_FLAKY_EXEC: the first exec after an upgrade fails, as a just-rolled LB pod can
           if [ -n "${LB_FLAKY_EXEC:-}" ] && grep -q '^helm upgrade' "$LOG" && [ ! -e "$LOG.flaked" ]; then : > "$LOG.flaked"; exit 1; fi
           echo "gateways,$n,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,$st"
@@ -157,6 +162,27 @@ check "mid-run DOWN: exits non-zero after pool2 only, pool1 never parked" "1 1 0
 check "a node at 'UP 1/2' stops the run before any change" "1 0" "$([ $? -ne 0 ] && echo 1 || echo 0) $(upgrades)"
 : > "$LOG"; rm -f "$LOG.flaked"; LB_FLAKY_EXEC=1 "$BASEDIR/scripts/se-gateways.sh" upgrade --apply >/dev/null 2>&1
 check "a flaky exec while waiting for UP is retried" "0 4" "$? $(upgrades)"
+
+# 2l. An LB pod that is not running yet (the Deployment wants more than run) would start from the config
+# without a runtime park: stop before any change.
+: > "$LOG"; out="$(LB_REPLICAS=3 "$BASEDIR/scripts/se-gateways.sh" upgrade --apply 2>&1)"
+check "LB short of pods stops the run before any park or upgrade" "1 0 0" \
+  "$([ $? -ne 0 ] && echo 1 || echo 0) $(upgrades) $(grep -c 'state maint' "$LOG")"
+check "the LB pod shortfall is named" 1 "$(grep -c 'mcpgw-lb has 2 running pod(s), wants 3' <<<"$out")"
+
+# 2m. new1 fails after its second upgrade (its config no longer parks it): the run parks it in the config
+# again, not only at runtime, which an LB pod restart would undo.
+: > "$LOG"; out="$(NEW1_DOWN_LATE=1 "$BASEDIR/scripts/se-gateways.sh" upgrade --apply 2>&1)"
+check "late new1 failure exits non-zero" 1 "$([ $? -ne 0 ] && echo 1 || echo 0)"
+check "late new1 failure: the last upgrade parks new1 in the config" 1 \
+  "$(grep '^helm upgrade agentless-mcpgw ' "$LOG" | tail -1 | grep -c 'loadBalancer.ownParked=true')"
+check "late new1 failure: three new1 upgrades (parked, restored, parked again)" 3 \
+  "$(grep -c '^helm upgrade agentless-mcpgw ' "$LOG")"
+check "late new1 failure: runtime park as well" "state maint" \
+  "$(grep -E 'gateways/mcpgw-ct-new1 (state|health)' "$LOG" | tail -1 | grep -o 'state maint')"
+check "late new1 failure: the config park is reported" 1 "$(grep -c 'parked in the LB config again' <<<"$out")"
+: > "$LOG"; HELM_FAIL_NEW1=1 "$BASEDIR/scripts/se-gateways.sh" upgrade --apply >/dev/null 2>&1
+check "early new1 failure: no config re-park (its config still parks it)" 1 "$(grep -c '^helm upgrade agentless-mcpgw ' "$LOG")"
 
 # 2k. The script's LB node names match gateway1-lb.values.yaml (ownName and peers), so a rename there
 # cannot silently leave the script checking the wrong nodes.
