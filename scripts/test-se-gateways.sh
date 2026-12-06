@@ -78,17 +78,17 @@ check "pool1 at 0: the other two still are" 2 "$(upgrades)"
 # 2d. Every render is checked before the first upgrade: a broken render on new1 (the last node)
 # must stop the run before pool2 and pool1 restart.
 : > "$LOG"; RENDER_DROP=mcp-pingone RENDER_DROP_IF=gateway1-lb.values.yaml "$BASEDIR/scripts/se-gateways.sh" upgrade --apply >/dev/null 2>&1
-check "broken new1 render exits non-zero" 1 $([ $? -ne 0 ] && echo 1 || echo 0)
+check "broken new1 render exits non-zero" 1 "$([ $? -ne 0 ] && echo 1 || echo 0)"
 check "broken new1 render upgrades no node" 0 "$(upgrades)"
 
 # 3. A render that lost a sidecar aborts before any upgrade — the 2026-09-07 failure.
 : > "$LOG"; RENDER_DROP=mcp-pingone "$BASEDIR/scripts/se-gateways.sh" upgrade --apply >/dev/null 2>&1
-check "dropped sidecar exits non-zero" 1 $([ $? -ne 0 ] && echo 1 || echo 0)
+check "dropped sidecar exits non-zero" 1 "$([ $? -ne 0 ] && echo 1 || echo 0)"
 check "dropped sidecar upgrades nothing" 0 "$(upgrades)"
 
 # 4. secrets: copies missing ones, keeps existing, reports the one absent at the source.
 : > "$LOG"; out="$("$BASEDIR/scripts/se-gateways.sh" secrets 2>&1)"; rc=$?
-check "missing source secret exits non-zero" 1 $([ $rc -ne 0 ] && echo 1 || echo 0)
+check "missing source secret exits non-zero" 1 "$([ $rc -ne 0 ] && echo 1 || echo 0)"
 check "existing secret kept" 1 "$(grep -c '^kept     brave-secrets' <<<"$out")"
 check "absent secret reported" 1 "$(grep -c 'MISSING in ping-devops-curtismuir: mcp-grafana-secrets' <<<"$out")"
 check "banking secret copied" 1 "$(grep -c '^copied   banking-rest-secrets' <<<"$out")"
