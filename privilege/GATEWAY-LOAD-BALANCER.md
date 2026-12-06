@@ -125,12 +125,21 @@ What the gap meant, and what is left:
 - Apps on a cluster Service are not affected. The `lab-banking-*` doors proxy to
   `http://mcpdemo.ping-devops-cmuir.svc.cluster.local`, and a `tools/call` of `get_portfolio_summary`
   returned 200 on all three nodes, pool2 included.
-- **No key in use calls an inspector.** From 2026-12-03 to 2026-12-06 the three nodes logged 145 model
-  calls and no guardrail line, and the `mcp-promptguard` and `guardrail-probe` sidecars received no request.
-  The External Guardrail settings of the October rollout (`AGENT-REGISTRY-SIDECAR-ROLLOUT.md`) are not on
-  the keys of tenant `5bfb4e12`. So whether a refused inspector port blocks or passes a call is untested.
-  That rollout left Sidecar Fail Closed off, which should mean fail open. To test it, give one key the ML
-  Sidecar URL of a port nothing listens on (for example `http://localhost:8099/inspect`) and make one call.
+- **Inspectors fail open unless the key says otherwise (measured 2026-12-06).** In the API the console's
+  External Guardrail is the AI Guard `webhook` detector (`Spec.AIGuardConfig.Detectors.webhook`,
+  `Webhook.URL`, `Webhook.TimeoutMS`, `Webhook.FailClosed`). 11 keys have it on, pointed at
+  `http://localhost:8086/inspect` with `FailClosed` false: `LM-Stuidio`, `anthropic`, `groq`,
+  `lab-a2a-main-key`, `langchain-caller`, `llama.cpp`, `local`, `meta.llama3-2-3b-instruct`, `ollama`,
+  `openai`, `pgc-agent-llm` (`lab-a2a-worker-key` has the URL with the detector off). Test on
+  `lab-banking-full-key` (MCP door `lab-banking-full`, `tools/call get_portfolio_summary`) with the URL at a
+  port nothing listens on, `http://localhost:8099/inspect`: with `FailClosed` true all three nodes answered
+  `400 request blocked by security policy` (node log: `aiguard: blocked mcp request
+  client=lab-banking-full-key category=external_guardrail`); with `FailClosed` false all three answered 200
+  with the data and logged nothing. The key was restored afterwards (backup
+  `~/.config/demo-kit/backups/lab-banking-full-key.inspector-test.json`). So before 2026-12-06 the 11 keys'
+  traffic through pool1 or pool2, which had no `mcp-promptguard`, passed without inspection and without a
+  log line. An earlier note here said no key had an inspector; that was wrong: it relied on the prompt-guard
+  sidecar's log, which showed only its start-up lines.
 
 **The rollout, 2026-12-06.** Each pool node was parked in both load-balancer pods (`state maint`), upgraded
 with `helm upgrade <release> agentless-mcpgw/ --reuse-values -f <file>`, checked (ports, door checks on its
@@ -221,8 +230,6 @@ rotation order: section 00b (its commands name the deleted gateway 2; use the re
 
 ## G. Not verified, and open questions
 
-- Whether a refused or missing inspector blocks or passes a governed call: no key in tenant `5bfb4e12` has an
-  inspector configured, so it needs one set up first (section C).
 - A sidecar-backed app called through each node with a real client (the port probe shows they listen).
 - A full browser sign-in through PingOne on an app that hashes to each node.
 - pool1's and pool2's settings are not in the repo (section E.1).
