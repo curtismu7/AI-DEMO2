@@ -741,8 +741,9 @@ Auth Mode         None`}
             <Card tone="neutral" title="File locations">
               <KvList items={[
                 { label: "pingone-privgateway-helm-main/agentless/agentless-mcpgw/", value: "The gateway Helm chart, including the load balancer template" },
-                { label: "pingone-privgateway-helm-main/agentless/gateway1-lb.values.yaml", value: "mcpgw-ct-new1's overlay: load balancer, mesh port and image tag (no secrets). pool1 and pool2 have no overlay; their settings live in the Helm releases." },
-                { label: "pingone-privgateway-helm-main/agentless/sidecars.values.yaml", value: "The sidecar MCP servers in mcpgw-ct-new1's pod" },
+                { label: "pingone-privgateway-helm-main/agentless/gateway1-lb.values.yaml", value: "mcpgw-ct-new1's overlay: load balancer, mesh port and image tag (no secrets)" },
+                { label: "pingone-privgateway-helm-main/agentless/pool1.values.yaml, pool2.values.yaml", value: "The pool nodes' overlays: host, mesh settings, image tag and size (no secrets)" },
+                { label: "pingone-privgateway-helm-main/agentless/sidecars.values.yaml", value: "The sidecar MCP servers in every node's pod; scripts/se-gateways.sh upgrades all three nodes with it" },
                 { label: "privilege/GATEWAY-LOAD-BALANCER.md", value: "The gateway pool: layout, operation and open questions, plus the two-gateway history and its evidence" },
                 { label: "privilege/GATEWAY-REGISTERING-AN-MCP-SERVER.md", value: "Registering an MCP server, with the test record" },
                 { label: "privilege/GATEWAY-CONNECTING-AN-MCP-CLIENT.md", value: "How a client discovers, registers and signs in" },

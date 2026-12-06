@@ -1,4 +1,7 @@
-# Every MCP sidecar that runs inside the agentless-mcpgw pod, in one place.
+# Every MCP sidecar that runs inside each gateway node's pod, in one place. All three nodes get this file
+# (new1 release agentless-mcpgw, pool1 and pool2 release agentless-mcpgw-pingid), each followed by its own
+# overlay (gateway1-lb.values.yaml, pool1.values.yaml, pool2.values.yaml). `scripts/se-gateways.sh upgrade`
+# applies both to every node; the single-release command below is for new1 by hand.
 #
 # WHY THIS FILE EXISTS
 # `extraContainers` is a LIST. Helm REPLACES a list wholesale on

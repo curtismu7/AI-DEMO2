@@ -17,7 +17,7 @@
 #   ./run-pingaws.sh update code [svc]  # rebuild/redeploy changed service(s)
 #   ./run-pingaws.sh update config      # push secrets/configmaps (no rebuild)
 #   ./run-pingaws.sh update pingone     # re-bootstrap PingOne redirect URIs
-#   ./run-pingaws.sh gateways ...       # Privilege gateway 1+2: secrets | upgrade [--apply] | status
+#   ./run-pingaws.sh gateways ...       # Privilege gateway nodes: secrets | upgrade [--apply] | status
 #   ./run-pingaws.sh kubeconfig         # install SE kubeconfig into ~/.kube
 #   ./run-pingaws.sh help
 #
@@ -70,7 +70,7 @@ Usage:
   ./run-pingaws.sh update config    push .env / configmaps (no image rebuild)
   ./run-pingaws.sh update pingone   re-register OAuth redirect URIs for SE URL
   ./run-pingaws.sh gateways {secrets|upgrade [--apply]|status}
-                                    upgrade Privilege gateway 1 with its sidecars and copy
+                                    upgrade every Privilege gateway node with its sidecars and copy
                                     the sidecar secrets (scripts/se-gateways.sh; upgrade is
                                     a dry run unless --apply)
   ./run-pingaws.sh kubeconfig       install SE kubeconfig (scripts/install-se-kubeconfig.sh)

@@ -1,22 +1,27 @@
 #!/usr/bin/env bash
-# se-gateways.sh — upgrade gateway 1 with its sidecar list, and copy the sidecar secrets.
+# se-gateways.sh — upgrade every gateway node with the one sidecar list, and copy the sidecar secrets.
 #
-# Gateway 1 (release agentless-mcpgw, ping-devops-curtismuir) runs the sidecar MCP servers
-# (sidecars.values.yaml). The pool gateway in ping-devops-cmuir (release agentless-mcpgw-pingid)
-# runs some of the same sidecars and reads the same secrets there, so `secrets` copies them.
+# Three nodes run the same sidecar MCP servers (sidecars.values.yaml), each with its own overlay:
+#   new1  release agentless-mcpgw         ns ping-devops-curtismuir  gateway1-lb.values.yaml (also the LB)
+#   pool1 release agentless-mcpgw-pingid  ns ping-devops-cmuir       pool1.values.yaml
+#   pool2 release agentless-mcpgw-pingid  ns ping-devops-curtismuir  pool2.values.yaml
+# pool1 reads the sidecar secrets in ping-devops-cmuir, so `secrets` copies them there.
 # Gateway 2 (release agentless-mcpgw2, ping-devops-cmuir) was uninstalled 2026-12-05.
-# See privilege/GATEWAY-LOAD-BALANCER.md section 00.
+# See privilege/GATEWAY-LOAD-BALANCER.md sections A and E.
 #
 # Usage:
 #   scripts/se-gateways.sh secrets [--force]    copy sidecar secrets gateway 1 ns -> SECRETS_NS
-#   scripts/se-gateways.sh upgrade [--apply]    render-check the release(s); --apply upgrades them
+#   scripts/se-gateways.sh upgrade [--apply]    render-check every node; --apply upgrades them in turn
 #   scripts/se-gateways.sh status               release revisions and pod readiness
 #
 # Without --apply, `upgrade` only runs `helm upgrade --dry-run` and checks the render.
 # `secrets` never overwrites an existing secret unless --force, and never prints a value.
+# --apply restarts one node at a time (the Deployments use Recreate) and waits for each, so two of the
+# three keep serving; the load balancer holds a restarted node out for about 10 minutes unless it is
+# promoted with `health up` (doc section E.3). A node scaled to 0 is skipped, never scaled back up.
 # Env: SE_KUBE_CONTEXT (default us), GW1_NS, SECRETS_NS (GW2_NS still accepted), GW1_RELEASE,
-# GW3_RELEASE. Another node (release agentless-mcpgw3 in gateway 1's namespace,
-# gateway3.values.yaml) is upgraded and reported too once it is installed; before that it is absent.
+# GW3_RELEASE, POOL_RELEASE, POOL1_NS, POOL2_NS. Another node (release agentless-mcpgw3 in gateway 1's
+# namespace, gateway3.values.yaml) is upgraded and reported too once it is installed.
 
 set -euo pipefail
 
@@ -28,11 +33,15 @@ GW1_NS="${GW1_NS:-ping-devops-curtismuir}"; GW1_REL="${GW1_RELEASE:-agentless-mc
 SECRETS_NS="${SECRETS_NS:-${GW2_NS:-ping-devops-cmuir}}"
 # Gateway 3 shares gateway 1's namespace (chart nameOverride); it is handled only if installed.
 GW3_REL="${GW3_RELEASE:-agentless-mcpgw3}"
-# Present AND running: an upgrade would scale a Deployment someone set to 0 back up to 1.
-gw3_installed() {
-  helm --kube-context "$CTX" -n "$GW1_NS" status "$GW3_REL" >/dev/null 2>&1 || return 1
-  [[ "$(kubectl --context "$CTX" -n "$GW1_NS" get deploy "$GW3_REL" -o jsonpath='{.spec.replicas}' 2>/dev/null)" != 0 ]]
+POOL_REL="${POOL_RELEASE:-agentless-mcpgw-pingid}"
+POOL1_NS="${POOL1_NS:-ping-devops-cmuir}"; POOL2_NS="${POOL2_NS:-ping-devops-curtismuir}"
+# running <ns> <release>: present AND running. An upgrade would scale a Deployment someone set to 0
+# back up to 1 (the overlays say replicaCount: 1).
+running() {
+  helm --kube-context "$CTX" -n "$1" status "$2" >/dev/null 2>&1 || return 1
+  [[ "$(kubectl --context "$CTX" -n "$1" get deploy "$2" -o jsonpath='{.spec.replicas}' 2>/dev/null)" != 0 ]]
 }
+gw3_installed() { running "$GW1_NS" "$GW3_REL"; }
 SECRETS=(brave-secrets banking-rest-secrets pingone-mcp-secrets mcp-grafana-secrets ghcr-pull-secret ghcr-pull-curtismu7)
 
 # Sidecar containers the render must contain: read from the values file, so adding one
@@ -82,15 +91,29 @@ upgrade_one() {
 
 cmd_upgrade() {
   APPLY=0; [[ "${1:-}" == "--apply" ]] && APPLY=1
-  # The extra nodes first: they are not carrying the apps while they restart.
-  if gw3_installed; then upgrade_one "$GW1_NS" "$GW3_REL" -f "$AG/gateway3.values.yaml"; fi
-  upgrade_one "$GW1_NS" "$GW1_REL" -f "$AG/gateway1-lb.values.yaml"
+  # Every render is checked before anything is applied, so one broken overlay stops the run untouched.
+  local nodes=() pair name node ns rel overlay saved
+  if gw3_installed; then nodes+=("$GW1_NS $GW3_REL gateway3.values.yaml"); fi
+  for pair in "$POOL2_NS pool2" "$POOL1_NS pool1"; do
+    read -r ns name <<<"$pair"
+    if running "$ns" "$POOL_REL"; then nodes+=("$ns $POOL_REL $name.values.yaml")
+    else echo "SKIP $name ($POOL_REL in $ns): not installed or scaled to 0"; fi
+  done
+  # new1 last: its release also owns the load balancer, so the other nodes are back before it restarts.
+  nodes+=("$GW1_NS $GW1_REL gateway1-lb.values.yaml")
+  saved="$APPLY"; APPLY=0
+  for node in "${nodes[@]}"; do read -r ns rel overlay <<<"$node"; upgrade_one "$ns" "$rel" -f "$AG/$overlay"; done
+  APPLY="$saved"
+  if [[ $APPLY -eq 1 ]]; then
+    for node in "${nodes[@]}"; do read -r ns rel overlay <<<"$node"; upgrade_one "$ns" "$rel" -f "$AG/$overlay"; done
+  fi
   [[ $APPLY -eq 1 ]] || echo "Dry run only. Re-run with --apply to upgrade."
 }
 
 cmd_status() {
   local ns rel app pair
-  local pairs=("$GW1_NS $GW1_REL agentless-mcpgw")
+  local pairs=("$GW1_NS $GW1_REL agentless-mcpgw" "$POOL1_NS $POOL_REL agentless-mcpgw-pingid"
+               "$POOL2_NS $POOL_REL agentless-mcpgw-pingid")
   if gw3_installed; then pairs+=("$GW1_NS $GW3_REL agentless-mcpgw3"); fi
   for pair in "${pairs[@]}"; do
     read -r ns rel app <<<"$pair"
@@ -103,5 +126,5 @@ case "${1:-}" in
   secrets) shift; cmd_secrets "$@" ;;
   upgrade) shift; cmd_upgrade "$@" ;;
   status)  cmd_status ;;
-  *) sed -n 2,19p "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n 2,25p "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
