@@ -122,6 +122,9 @@ FOCUS_DEPLOYMENTS="${FOCUS_DEPLOYMENTS:-}"
 # per manifest, no separate sidecar list.
 ghcr_to_dep() {
   case "$1" in
+    # The one package whose name does not end in its deployment name (deployment
+    # mcp-promptguard; see the note in se-update-code.sh on why it was renamed).
+    ai-demo2-promptguard) echo "mcp-promptguard" ;;
     ai-demo2-*) echo "${1#ai-demo2-}" ;;
     ai-demo-*) echo "${1#ai-demo-}" ;;
     *) echo "$1" ;;
