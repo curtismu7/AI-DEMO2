@@ -11,12 +11,21 @@
 # Until now the only copy of this list lived in the cluster, recoverable only
 # via `helm get values`. Now it is in git, and an upgrade restates all of it.
 #
-# ALWAYS upgrade with this file, never with --set on a list index:
+# ALWAYS upgrade with this file, never with --set on a list index. The normal way covers every node,
+# checks first, and parks each node in the load balancer while it restarts:
+#
+#   scripts/se-gateways.sh upgrade            # dry run
+#   scripts/se-gateways.sh upgrade --apply
+#
+# By hand, ALWAYS add the node's own overlay after this file (gateway1-lb.values.yaml for new1,
+# pool1.values.yaml / pool2.values.yaml for the pools); without it a pool gets new1's landing page and
+# size. new1 by hand:
 #
 #   helm upgrade agentless-mcpgw \
 #     pingone-privgateway-helm-main/agentless/agentless-mcpgw/ \
 #     -n ping-devops-curtismuir --reuse-values \
-#     -f pingone-privgateway-helm-main/agentless/sidecars.values.yaml
+#     -f pingone-privgateway-helm-main/agentless/sidecars.values.yaml \
+#     -f pingone-privgateway-helm-main/agentless/gateway1-lb.values.yaml
 #
 # VERIFY THE RENDER FIRST — `helm get values` will happily report values a
 # stale template never consumed, so it is not proof:
