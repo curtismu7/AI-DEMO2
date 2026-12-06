@@ -239,9 +239,10 @@ extraContainers:
   # The gateway POSTs each governed unit to localhost:8086/inspect and blocks on a
   # returned finding. Point the console's "ML Sidecar URL" here (not the probe's
   # :8085) once the image is proven, then delete guardrail-probe below.
-  # Image is GATED-model-baked — see demo_mcp_promptguard/README.md to rebuild.
+  # Built by CI on merge (build-images.yml), classifier-only, with the public ProtectAI DeBERTa model baked in
+  # (no token). Pin the sha-<merge commit> tag of a successful build-images run; never `latest`.
   - name: mcp-promptguard
-    image: ghcr.io/curtismu7/ai-demo2-mcp-promptguard:sha-1c7152bb251fc1959e41b90f91b0ecb7dd69d7e2
+    image: ghcr.io/curtismu7/ai-demo2-promptguard:sha-007a3662f8470002158324167969651b02928116
     imagePullPolicy: Always
     env:
       - name: PORT
@@ -254,6 +255,16 @@ extraContainers:
         port: 8086
       initialDelaySeconds: 15
       periodSeconds: 10
+    # Idle 555Mi, peak 661Mi with 200 KB prompts (#3759: at most 512 tokens per window; measured 2026-12-06).
+    # The limit is safe only with that fix: the image before it read whole texts and took over 3Gi at 40 KB.
+    # The CPU request gives the CPU-bound classifier a share on a busy node (the gateway nodes had 535-870m
+    # unrequested, 2026-12-06); no CPU limit, since every millisecond counts against the inspector timeout.
+    resources:
+      requests:
+        cpu: 250m
+        memory: 640Mi
+      limits:
+        memory: 1536Mi
 
   # CONTRACT DISCOVERY, TEMPORARY. Point the console's External Guardrail
   # "ML Sidecar URL" at http://localhost:8085/inspect, make one governed call,
