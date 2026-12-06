@@ -33,7 +33,8 @@ oidc:
 # Peers dial this node at <gatewayHostname>:8690, its in-cluster Service name.
 meshPort: 8690
 gatewayHostname: agentless-mcpgw-pingid.ping-devops-curtismuir.svc.cluster.local
-# new1 shares this namespace; the suffix keeps the two nodes' host directories (and logs) apart.
+# Host directories are named <nameOverride><hostPathSuffix>. pool1 has the same nameOverride and no suffix,
+# so this suffix keeps pool2's directories (and logs) apart from pool1's when both land on one worker.
 hostPathSuffix: -ping-devops-curtismuir
 
 # Its own ingress for its own host; new1's release owns the load balancer, OpenSearch and the landing page.

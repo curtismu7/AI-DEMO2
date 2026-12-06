@@ -185,15 +185,19 @@ rotation order: section 00b (its commands name the deleted gateway 2; use the re
    host, `meshPort`, `gatewayHostname`, `hostPathSuffix` (pool2), image tag, and the landing page (off) and
    size that `sidecars.values.yaml` would otherwise set to new1's. Secrets (enrollment token, OIDC client,
    log-shipping auth) are in no file and come from `--reuse-values`. `scripts/se-gateways.sh upgrade`
-   dry-runs every node and checks each render has every sidecar. `upgrade --apply` first checks every
-   render, that each node's namespace has every Secret the sidecars need (including `privilege-redis-url`),
-   and that both `mcpgw-lb` pods answer; then, for pool2, pool1 and new1 last, one at a time: park the node
-   in both LB pods, `helm upgrade --wait --rollback-on-failure` (the Deployments use `Recreate`, so the
-   node is down for a minute or two), `state ready` and `health up`, and wait until both LB pods report it
-   UP before the next node. Two nodes serve throughout. A failure stops the run, names the nodes already
-   done, and leaves the failed node parked. A pool node (or gateway 3) that is not installed or is scaled to
-   0 is skipped and never scaled back up; new1 is always upgraded; any other helm or kubectl error stops
-   the run. Recorded 2026-12-06: with the overlays, a server dry run
+   dry-runs every node and checks each render has every sidecar. `upgrade --apply` (Helm 4) first checks
+   every render, that each node's namespace has every Secret the sidecars need (including
+   `privilege-redis-url`), and that both `mcpgw-lb` pods answer; then, for pool2, pool1 and new1 last, one
+   at a time: check another node is UP and none is unexpectedly DOWN, park the node in both LB pods,
+   `helm upgrade --wait --rollback-on-failure` (the Deployments use `Recreate`, so the node is down for a
+   minute or two), `state ready` and `health up`, and wait until both LB pods report it UP before the next
+   node. new1's release owns the LB, whose pods roll on any config change and forget a runtime park, so
+   new1 is upgraded with `loadBalancer.ownParked=true` and then upgraded again without it once healthy
+   (two LB rolls; item 6 found an LB roll alone causes no `503`). A node parked before the run (`MAINT`) is
+   upgraded but left parked, and parked again after new1's LB rolls. A failure stops the run, names the
+   nodes already done, and leaves the failed node parked. A pool node (or gateway 3) that is not installed
+   or is scaled to 0 is skipped and never scaled back up; new1 is always upgraded; any other helm or
+   kubectl error stops the run. Recorded 2026-12-06: with the overlays, a server dry run
    of each pool against its live manifest changed only the five sidecar images and the added
    `ghcr-pull-curtismu7` pull secret that main already pins for new1 (#3739). For anything else, use
    `helm upgrade --reuse-values` with a values file holding only the change, after a dry run and a rendered

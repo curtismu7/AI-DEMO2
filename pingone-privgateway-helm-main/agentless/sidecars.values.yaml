@@ -310,7 +310,8 @@ extraContainers:
 # ("27 Insufficient cpu"). Limits are unchanged, so bursts are still allowed; the startup
 # burst was not measured, so raise the request if a gateway is throttled when it starts.
 # 2026-10-21: cpu 250m -> 105m (3x the 34m max of three snapshots on both gateways) while the
-# SE cluster was CPU-saturated; see docs/runbooks/se-cpu-rightsizing.md.
+# SE cluster was CPU-saturated; see docs/runbooks/se-cpu-rightsizing.md. This is new1's size: pool1 and
+# pool2 set their own in pool1.values.yaml / pool2.values.yaml, applied after this file.
 resources:
   requests:
     cpu: 105m
@@ -319,7 +320,7 @@ resources:
     cpu: "2"
     memory: 4Gi
 
-# Shared token store for BOTH gateway releases (this file is applied to each).
+# Shared token store for every gateway node (this file is applied to each).
 # Without it a gateway restart forgets every registered client, and a client
 # registered on one gateway is unknown to the other. Each namespace needs a Secret
 # with this name holding MCPGW_REDIS_URL under `url` (see privilege/redis-canary/
