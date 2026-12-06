@@ -34,9 +34,9 @@ This works only on gateway nodes that run the sidecar. All three SE nodes (new1,
 
 ## What it translates
 
-Text, images (data: and https URLs), tools and tool calls, tool results, `tool_choice`, `parallel_tool_calls`, `max_tokens` / `max_completion_tokens` (default 4096), `temperature` (clamped to 1), `top_p`, `stop`, and streaming with `stream_options.include_usage`. Thinking blocks are dropped.
+Text, images (data: and https URLs), tools and tool calls, tool results, `tool_choice`, `parallel_tool_calls`, `max_tokens` / `max_completion_tokens` (default 4096), `temperature` (clamped to 1), `top_p` (dropped when `temperature` is set), `stop`, and streaming with `stream_options.include_usage`. Thinking blocks are dropped.
 
-Refused with 400: `n > 1`, audio and other part types, the legacy `function` role, and tool arguments that are not a JSON object. Not served: `/v1/models`, embeddings, the Responses API.
+Refused with 400: `n > 1`, `response_format` json_object / json_schema, audio and other part types, the legacy `function` role, and tool arguments that are not a JSON object. Not served: `/v1/models`, embeddings, the Responses API.
 
 ## Logs
 

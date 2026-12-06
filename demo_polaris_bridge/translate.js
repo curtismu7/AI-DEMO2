@@ -43,9 +43,10 @@ function imageBlock(part) {
 function userBlocks(content) {
   if (typeof content === 'string') return content ? [{ type: 'text', text: content }] : [];
   if (!Array.isArray(content)) throw bad('user content must be a string or an array of parts');
-  return content.map((p) => {
-    if (p?.type === 'text' && typeof p.text === 'string') return { type: 'text', text: p.text };
-    if (p?.type === 'image_url') return imageBlock(p);
+  return content.flatMap((p) => {
+    // Anthropic refuses an empty text block.
+    if (p?.type === 'text' && typeof p.text === 'string') return p.text ? [{ type: 'text', text: p.text }] : [];
+    if (p?.type === 'image_url') return [imageBlock(p)];
     throw bad(`unsupported content part type: ${String(p?.type)}`);
   });
 }
@@ -100,6 +101,8 @@ function toAnthropic(body) {
   if (typeof body.model !== 'string' || !body.model) throw bad('model is required');
   if (!Array.isArray(body.messages) || body.messages.length === 0) throw bad('messages must be a non-empty array');
   if (body.n !== undefined && body.n !== 1) throw bad('n > 1 is not supported');
+  const rf = body.response_format?.type;
+  if (rf !== undefined && rf !== 'text') throw bad(`response_format ${String(rf)} is not supported; ask for JSON in the prompt instead`);
 
   const system = [];
   const messages = [];
@@ -146,7 +149,8 @@ function toAnthropic(body) {
   if (tc && out.tools) out.tool_choice = tc;
 
   if (typeof body.temperature === 'number') out.temperature = Math.min(Math.max(body.temperature, 0), 1);
-  if (typeof body.top_p === 'number') out.top_p = body.top_p;
+  // Newer Claude models refuse temperature and top_p together; temperature wins.
+  if (typeof body.top_p === 'number' && out.temperature === undefined) out.top_p = body.top_p;
   if (typeof body.stop === 'string') out.stop_sequences = [body.stop];
   else if (Array.isArray(body.stop) && body.stop.length) out.stop_sequences = body.stop.filter((s) => typeof s === 'string');
   if (body.stream === true) out.stream = true;
@@ -276,10 +280,10 @@ async function* parseSSE(stream) {
   let buf = '';
   for await (const piece of stream) {
     buf += decoder.decode(piece, { stream: true });
-    let idx;
-    while ((idx = buf.search(/\r?\n\r?\n/)) !== -1) {
-      const raw = buf.slice(0, idx);
-      buf = buf.slice(idx + (buf[idx] === '\r' ? 4 : 2));
+    let m;
+    while ((m = /\r?\n\r?\n/.exec(buf)) !== null) {
+      const raw = buf.slice(0, m.index);
+      buf = buf.slice(m.index + m[0].length);
       let event = 'message';
       const data = [];
       for (const line of raw.split(/\r?\n/)) {

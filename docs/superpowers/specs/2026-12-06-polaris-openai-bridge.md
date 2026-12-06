@@ -34,6 +34,9 @@ lab agent --OpenAI chat/completions + virtual key--> Privilege gateway (/llm/cus
 | `stream`, `stream_options.include_usage` | `stream: true`, translated back (below) |
 | `model` | passed through unchanged |
 | `temperature` above 1 | clamped to 1 (Anthropic's range is 0 to 1) |
+| `temperature` and `top_p` both set | `top_p` dropped (newer Claude models refuse both) |
+| empty text parts | dropped (Anthropic refuses empty text blocks) |
+| `response_format` json_object / json_schema | 400 (not translated) |
 | `parallel_tool_calls: false` | `tool_choice.disable_parallel_tool_use: true` |
 
 Sent with `anthropic-version: 2023-06-01`. No thinking is requested; any thinking blocks in the reply are dropped.
@@ -47,7 +50,7 @@ Sent with `anthropic-version: 2023-06-01`. No thinking is requested; any thinkin
 2. Streaming: a fake upstream that sends text, then two tool_use blocks, then message_delta yields chunks whose concatenated content and arguments equal the non-streaming result, ending in `[DONE]`.
 3. The Anthropic request carries `x-api-key` = the inbound bearer and `anthropic-version`, and **no** `authorization` header.
 4. `docker build demo_polaris_bridge` runs as a non-root user on a read-only root filesystem. `GET /health` returns 200 `{"ok":true}`.
-5. Live, after deploy (owner go): `curl https://<gateway-host>/llm/custom/v1/chat/completions -H "Authorization: Bearer <virtual key>"` with a tiny prompt returns 200 with a Polaris answer, on **each** of new1, pool1 and pool2 (park the other nodes, or exec in each pod).
+5. Live, after deploy (owner go). Include one conversation that starts with an assistant greeting (`[system, assistant, user]`), which the bridge sends as is: `curl https://<gateway-host>/llm/custom/v1/chat/completions -H "Authorization: Bearer <virtual key>"` with a tiny prompt returns 200 with a Polaris answer, on **each** of new1, pool1 and pool2 (park the other nodes, or exec in each pod).
 6. Live: the same key with a model not on its list returns the gateway's model refusal, and Polaris is never called (bridge log shows no line).
 
 ## Unhappy paths (each has a test)
@@ -73,7 +76,7 @@ Sent with `anthropic-version: 2023-06-01`. No thinking is requested; any thinkin
 - Namespace `ping-devops-cjmuir` is not the owner's: never touched.
 
 ## Open questions for the owner
-1. ~~Is Polaris reachable from the SE cluster?~~ **Answered 2026-12-06:** a keyless GET to `/v1/messages` from the gateway container of new1, pool1 and pool2 returned 405 (54.205.204.51), so it is reachable. new1 and pool1 took about 5.5 s on the DNS lookup (pool2 12 ms), which looks like a resolver search-path or AAAA timeout. The bridge keeps upstream connections alive, so the lookup cost is paid per new connection, not per call; live check 5 records the latency on each node. (A trailing-dot name was rejected: it would change the Host header Polaris routes on.)
+1. ~~Is Polaris reachable from the SE cluster?~~ **Answered 2026-12-06:** a keyless GET to `/v1/messages` from the gateway container of new1, pool1 and pool2 returned 405 (54.205.204.51), so it is reachable. new1 and pool1 took about 5.5 s on the DNS lookup (pool2 12 ms), which looks like a resolver search-path or AAAA timeout. Node's built-in fetch keeps an idle connection open only about 4 s, so calls further apart than that may each pay the lookup (review finding, 2026-12-06). Live check 5 times a second call made after more than 5 s idle on new1 and pool1. If it pays 5.5 s again, fix it with a caching keep-alive agent in the bridge or a resolver change (ndots / AAAA) in the pod. (A trailing-dot name was rejected: it would change the Host header Polaris routes on.)
 2. ~~Key name~~ **Decided 2026-12-06:** `lab-polaris-llm-key`.
 3. Which Polaris key does Privilege hold: your personal OpenCode key, or a separate service key? Rate limits and audit at Polaris will show that key's owner.
 

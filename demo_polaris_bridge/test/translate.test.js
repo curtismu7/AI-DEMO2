@@ -98,7 +98,7 @@ test('sampling params: max tokens precedence, temperature clamp, stop, stream', 
   assert.equal(toAnthropic({ model: M, messages: m, max_tokens: 50, max_completion_tokens: 70 }).max_tokens, 70);
   const out = toAnthropic({ model: M, messages: m, temperature: 1.7, top_p: 0.9, stop: 'END', stream: true });
   assert.equal(out.temperature, 1);
-  assert.equal(out.top_p, 0.9);
+  assert.equal(out.top_p, undefined); // temperature wins; see the review-fix test below
   assert.deepEqual(out.stop_sequences, ['END']);
   assert.equal(out.stream, true);
   assert.deepEqual(toAnthropic({ model: M, messages: m, stop: ['a', 'b'] }).stop_sequences, ['a', 'b']);
@@ -252,4 +252,38 @@ test('upstream errors map to the OpenAI error shape', () => {
   // HTML or other junk is not echoed.
   assert.deepEqual(mapUpstreamError(502, '<html>Bad gateway</html>'),
     { error: { message: 'Polaris returned HTTP 502', type: 'server_error', code: null } });
+});
+
+// ---- review fixes (2026-12-06) --------------------------------------------
+const { parseSSE } = require('../translate');
+
+test('temperature and top_p together: top_p is dropped (newer Claude models refuse both)', () => {
+  const out = toAnthropic({ model: M, messages: [{ role: 'user', content: 'x' }], temperature: 0.2, top_p: 1 });
+  assert.equal(out.temperature, 0.2);
+  assert.equal(out.top_p, undefined);
+  assert.equal(toAnthropic({ model: M, messages: [{ role: 'user', content: 'x' }], top_p: 0.5 }).top_p, 0.5);
+});
+
+test('empty text parts are dropped', () => {
+  const out = toAnthropic({ model: M, messages: [{ role: 'user', content: [{ type: 'text', text: '' }, { type: 'text', text: 'hi' }] }] });
+  assert.deepEqual(out.messages[0].content, [{ type: 'text', text: 'hi' }]);
+});
+
+test('response_format other than text is refused', () => {
+  const m = [{ role: 'user', content: 'x' }];
+  for (const type of ['json_object', 'json_schema']) {
+    assert.throws(() => toAnthropic({ model: M, messages: m, response_format: { type } }), (e) => e.status === 400);
+  }
+  assert.doesNotThrow(() => toAnthropic({ model: M, messages: m, response_format: { type: 'text' } }));
+});
+
+test('SSE parser handles LF, CRLF and mixed separators', async () => {
+  const text = 'event: a\ndata: 1\n\nevent: b\r\ndata: 2\r\n\nevent: c\r\ndata: 3\r\n\r\nevent: d\ndata: 4\n\n';
+  async function* byChar() { for (const ch of text) yield new TextEncoder().encode(ch); }
+  async function* whole() { yield new TextEncoder().encode(text); }
+  for (const src of [byChar, whole]) {
+    const got = [];
+    for await (const ev of parseSSE(src())) got.push(`${ev.event}=${ev.data}`);
+    assert.deepEqual(got, ['a=1', 'b=2', 'c=3', 'd=4'], src.name);
+  }
 });
