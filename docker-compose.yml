@@ -2671,6 +2671,28 @@ services:
       - ai-demo
     restart: unless-stopped
 
+  # OpenAI chat/completions -> Anthropic Messages for Polaris. Runs on the SE gateways as a
+  # sidecar (sidecars.values.yaml); here only so CI can build it and for local tries. It holds
+  # no secret: the caller's bearer token is the Polaris key.
+  # Spec: docs/superpowers/specs/2026-12-06-polaris-openai-bridge.md
+  polaris-bridge:
+    build:
+      context: ./demo_polaris_bridge
+      args:
+        GIT_SHA: ${GIT_SHA:-unknown}
+    # :latest, as mcp-promptguard: se-update-code.sh and CI tag the local image from <localImage>:latest.
+    image: ai-demo-polaris-bridge:latest
+    container_name: ai-demo-polaris-bridge
+    environment:
+      PORT: "8087"
+      HOST: "0.0.0.0"
+    ports:
+      - "127.0.0.1:8087:8087"
+    read_only: true
+    networks:
+      - ai-demo
+    restart: unless-stopped
+
 networks:
   ai-demo:
     driver: bridge

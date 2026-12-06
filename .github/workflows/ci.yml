@@ -319,6 +319,10 @@ jobs:
         run: bash scripts/test-se-undeploy-guard.sh
       - name: Gateway upgrade script — own tests
         run: bash scripts/test-se-gateways.sh
+      # The Polaris bridge sidecar carries the Polaris key on every call; its tests run a fake
+      # Polaris on loopback and need no install (no dependencies).
+      - name: Polaris bridge sidecar — own tests
+        run: node --test demo_polaris_bridge/test/
       # The image build resolves its compose file relative to $PWD, so running
       # it from anywhere but the repo root builds the wrong tree — and exits 0
       # while doing it, so the push ships nothing and the deploy still reports

@@ -58,6 +58,9 @@ const OPTIONAL_PROFILES = new Set(['rag', 'agents', 'tracing', 'demo-auth', 'mcp
  * not an oversight nobody noticed.
  */
 const ALLOWED_UNREGISTERED = {
+  'polaris-bridge':
+    'Built by CI as a gateway sidecar (sidecars.values.yaml); the local dev stack never needs it. ' +
+    'For a local try: docker compose up -d polaris-bridge.',
   'llm-proxy':
     'MUST stay unregistered, not merely unmanaged: clear_stale_host_listeners() ' +
     'kills any non-Docker listener on every port in the SERVICES table, and with ' +

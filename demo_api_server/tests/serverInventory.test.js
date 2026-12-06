@@ -4,12 +4,12 @@ const { SERVER_INVENTORY } = require('../data/serverInventory');
 
 // The compose services (1f9c035c5 removed openai/mastra/pydantic agents), the
 // host llama tiers and the external Agent Privilege (probe:false, SE-only —
-// plan Task 9); 22 since mcp-promptguard joined (2026-12-06). See
+// plan Task 9); 22 since mcp-promptguard joined (2026-12-06); 23 with polaris-bridge (2026-12-06). See
 // docs/server-inventory-sot.md
-const EXPECTED_INVENTORY_COUNT = 22;
+const EXPECTED_INVENTORY_COUNT = 23;
 
 describe('serverInventory', () => {
-  test('has 22 entries with unique keys', () => {
+  test('has 23 entries with unique keys', () => {
     expect(SERVER_INVENTORY).toHaveLength(EXPECTED_INVENTORY_COUNT);
     const keys = SERVER_INVENTORY.map((s) => s.key);
     expect(new Set(keys).size).toBe(EXPECTED_INVENTORY_COUNT);

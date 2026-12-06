@@ -83,6 +83,7 @@ demo_mcp_resource_server
 demo_mcp_weather
 demo_mcpgw
 demo_mcpgw_nginx
+demo_polaris_bridge
 demo_ungoverned_agent
 design-system
 dev_mcp

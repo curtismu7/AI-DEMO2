@@ -1,0 +1,14 @@
+{
+  "name": "demo-polaris-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Gateway sidecar: OpenAI chat/completions in, Anthropic Messages out to Polaris. Lets a Privilege OpenAI-Compatible (Custom) key reach Polaris models.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}

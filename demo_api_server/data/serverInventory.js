@@ -132,6 +132,13 @@ const SERVER_INVENTORY = [
     purpose: 'Prompt-injection inspector: the Agent Privilege POSTs each governed prompt to /inspect. Also runs as a sidecar in every SE gateway pod.',
   },
   {
+    key: 'polaris-bridge', name: 'Polaris bridge (OpenAI to Anthropic)', container: 'ai-demo-polaris-bridge',
+    // On Kubernetes it runs only as a gateway sidecar bound to 127.0.0.1 (no Service), so there is nothing for the BFF to probe.
+    hostPort: 8087, internalPort: 8087, lang: 'Node', category: 'ai-infra', sourceDir: 'demo_polaris_bridge', probe: !isKubernetes,
+    candidates: candidates('http://polaris-bridge:8087', 'http://localhost:8087'),
+    purpose: 'Translates OpenAI chat/completions to Anthropic Messages so the Privilege lab-polaris-llm-key (OpenAI-Compatible Custom) reaches Polaris models. Gateway sidecar on every SE gateway pod.',
+  },
+  {
     key: 'agent-service', name: 'Agent Service', container: 'ai-demo-agent-service',
     hostPort: 3016, internalPort: 3006, lang: 'Node/TS (LangGraph)', category: 'agents', sourceDir: 'demo_agent_service', probe: true,
     candidates: candidates(env('AGENT_SERVICE_URL'), 'http://agent-service:3006', 'http://localhost:3016', 'http://localhost:3006'),

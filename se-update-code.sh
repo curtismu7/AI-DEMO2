@@ -25,6 +25,7 @@
 #   mortgage  demo_api_resource_server → ai-demo2-api-resource-server → api-resource-server
 #   llm       demo_llm_proxy      → ai-demo-llm-proxy          → llm-proxy
 #   promptguard demo_mcp_promptguard → ai-demo2-mcp-promptguard (CI builds it; gateway sidecar, pinned by sha)
+#   polaris   demo_polaris_bridge → ai-demo2-polaris-bridge (CI builds it; gateway sidecar, pinned by sha)
 
 set -euo pipefail
 
@@ -53,6 +54,7 @@ compose_svc() {
     llm)      echo "llm-proxy" ;;
     brave)    echo "mcp-brave" ;;
     promptguard) echo "mcp-promptguard" ;;
+    polaris)  echo "polaris-bridge" ;;
     *)        echo "" ;;
   esac
 }
@@ -72,6 +74,7 @@ ghcr_img() {
     llm)      echo "ai-demo-llm-proxy" ;;
     brave)    echo "ai-demo2-mcp-brave" ;;
     promptguard) echo "ai-demo2-mcp-promptguard" ;;
+    polaris)  echo "ai-demo2-polaris-bridge" ;;
     *)        echo "" ;;
   esac
 }
@@ -95,6 +98,7 @@ local_img() {
   case "$1" in
     llm) echo "ai-demo-llm-proxy"; return ;;
     promptguard) echo "ai-demo-mcp-promptguard"; return ;;
+    polaris) echo "ai-demo-polaris-bridge"; return ;;
   esac
   local svc; svc="$(compose_svc "$1")"
   [[ -n "$svc" ]] && echo "${SE_COMPOSE_PROJECT}-${svc}" || echo ""
@@ -115,6 +119,7 @@ k8s_dep() {
     llm)      echo "llm-proxy" ;;
     brave)    echo "mcp-brave" ;;
     promptguard) echo "mcp-promptguard" ;;
+    polaris)  echo "polaris-bridge" ;;
     *)        echo "" ;;
   esac
 }
@@ -140,6 +145,7 @@ source_dir() {
     llm)      echo "demo_llm_proxy" ;;
     brave)    echo "demo_mcp_brave" ;;
     promptguard) echo "demo_mcp_promptguard" ;;
+    polaris)  echo "demo_polaris_bridge" ;;
     *)        echo "" ;;
   esac
 }
@@ -152,7 +158,8 @@ ALL_KEYS="bff frontend mcp gateway agent agentsvc authz hitl invest mortgage llm
 # Built and pushed by CI only (--print-map feeds its matrix), never by this script: promptguard runs only as a
 # sidecar in the gateway pods, pinned by sha in sidecars.values.yaml. The SE namespace has no deployment to
 # roll, and CI builds it classifier-only (PROMPTGUARD_INSTALL_NEMO=0) where a local build would install NeMo.
-CI_ONLY_KEYS="promptguard"
+# polaris (polaris-bridge) is the same kind: an OpenAI-to-Anthropic sidecar in the gateway pods, no SE deployment.
+CI_ONLY_KEYS="promptguard polaris"
 refuse_ci_only() {
   [[ " $CI_ONLY_KEYS " == *" $1 "* ]] || return 0
   die "'$1' is built by CI only (on merge); pin its sha-<commit> tag in pingone-privgateway-helm-main/agentless/sidecars.values.yaml and roll the gateways with scripts/se-gateways.sh"
