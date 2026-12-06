@@ -14,10 +14,14 @@ function _startCleanup() {
   if (_cleanupStarted) return;
   _cleanupStarted = true;
   const interval = setInterval(() => {
-    const db = getDb(DB_NAME);
-    const now = Date.now();
-    for (const { key, value } of db.getRange()) {
-      if (value.expiresAt <= now) db.removeSync(key);
+    try {
+      const db = getDb(DB_NAME);
+      const now = Date.now();
+      for (const { key, value } of db.getRange()) {
+        if (value.expiresAt <= now) db.removeSync(key);
+      }
+    } catch (_e) {
+      // Best-effort like startRun/endRun: teardown may close LMDB before this unref'd timer fires.
     }
   }, CLEANUP_INTERVAL_MS);
   if (interval.unref) interval.unref();

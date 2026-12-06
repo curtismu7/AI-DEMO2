@@ -312,6 +312,18 @@ read the configured host. A new browser origin must be added to ALL of:
 
 ## §4 — Bug Fix Log
 
+### 2026-12-06 — Agent-run expiry timer survived LMDB teardown and its next tick terminated Jest
+
+**Files:** `demo_api_server/services/agentRunRegistry.js`, `tests/agentRunRegistry.test.js`, `docs/superpowers/specs/2026-12-06-agent-run-registry-cleanup.md`.
+
+**What was broken:** `startRun()` installed an unref'd five-minute expiry timer. Test teardown closed the actual shared LMDB environment but did not stop that timer; its next `db.getRange()` threw `Can not renew a transaction from a closed database`, serially terminating a full API run about six minutes after the registry's first use. `forceExit` cannot contain a real asynchronous timer exception outside an individual test.
+
+**What changed:** the scheduled expiry callback is best-effort like the registry's existing start/end writes, including `getDb`, iteration and removal. Timer creation, interval and `unref()` are unchanged; active-run listing still surfaces storage failures. No auth, session, CIBA or RFC 9728 behavior changed.
+
+**Do not break:** normal five-minute expiry must remove expired rows while retaining current runs. Do not make `listActiveRuns()` pretend an unavailable store is an empty result; do not replace failed requests with successful app retries.
+
+**Verify:** fake timers before a fresh registry's `startRun()`, actual LMDB close, advancing five minutes failed against old code at the same stack; three focused suites passed 10/10 after the change, including normal expiry and neighboring kill-switch tests. Independent review accepted. Complete API suite evidence is kept separately and has no all-flakes-fixed claim.
+
 ### 2026-11-04 — Node gateway lane dead under PingFederate: validator rejected PF's policy-derived aud
 
 **Files:** `demo_api_server/services/pfStandardTokenExchangeService.js` (`validateFinalToken`), `demo_api_server/services/agentMcpTokenService.js` (`_performTwoExchangeDelegation`), test `pfStandardTokenExchangeService.test.js`. PR #1968 (merged `923795105`).
