@@ -235,7 +235,7 @@ extraContainers:
       initialDelaySeconds: 3
       periodSeconds: 10
 
-  # Real External Guardrail ML sidecar: Meta Prompt-Guard, source demo_mcp_promptguard/.
+  # Real External Guardrail ML sidecar: ProtectAI DeBERTa prompt-injection classifier, source demo_mcp_promptguard/.
   # The gateway POSTs each governed unit to localhost:8086/inspect and blocks on a
   # returned finding. Point the console's "ML Sidecar URL" here (not the probe's
   # :8085) once the image is proven, then delete guardrail-probe below.
@@ -258,11 +258,13 @@ extraContainers:
     # Idle 555Mi, peak 661Mi with 200 KB prompts (#3759: at most 512 tokens per window; measured 2026-12-06).
     # The limit is safe only with that fix: the image before it read whole texts and took over 3Gi at 40 KB.
     # The CPU request gives the CPU-bound classifier a share on a busy node (the gateway nodes had 535-870m
-    # unrequested, 2026-12-06); no CPU limit, since every millisecond counts against the inspector timeout.
+    # unrequested and 6-19 GiB memory, 2026-12-06); requests sit above the 661Mi peak so the pod is not
+    # an early eviction target. Inference is serialized by a lock in server.py, so concurrent calls do not
+    # run parallel forward passes. No CPU limit, since every millisecond counts against the inspector timeout.
     resources:
       requests:
         cpu: 250m
-        memory: 640Mi
+        memory: 700Mi
       limits:
         memory: 1536Mi
 
@@ -316,7 +318,7 @@ extraContainers:
 
 # Resources of the MAIN gateway container, for every release this file is applied to.
 # The chart default requests cpu 1 and memory 2Gi; measured 2026-10-05 at idle the container
-# uses about 30m CPU and 40 MiB, and the eight sidecars request nothing at all. The 1000m
+# uses about 30m CPU and 40 MiB, and of the sidecars only mcp-promptguard requests anything (250m, 700Mi). The 1000m
 # request, three times over, is what left the shared SE cluster with no node for the BFF
 # ("27 Insufficient cpu"). Limits are unchanged, so bursts are still allowed; the startup
 # burst was not measured, so raise the request if a gateway is throttled when it starts.
