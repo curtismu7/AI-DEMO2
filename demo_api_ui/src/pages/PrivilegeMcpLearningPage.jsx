@@ -372,13 +372,13 @@ export default function PrivilegeMcpLearningPage({ embedded = false }) {
               <Card title="Node mcpgw-cm-pool1">
                 <KvList items={[
                   { label: "Where", value: "Helm release agentless-mcpgw-pingid, ping-devops-cmuir. Direct host mcpgw-pingid.ai-demo.ping-devops.com." },
-                  { label: "Sidecars", value: "Three: banking-rest, OpenAPI banking and PingOne." },
+                  { label: "Sidecars", value: "Seven, the same as mcpgw-ct-new1 without OpenSearch (since 2026-12-06). Its banking-rest uses a different upstream." },
                 ]} />
               </Card>
               <Card title="Node mcpgw-ct-pool2">
                 <KvList items={[
                   { label: "Where", value: "Helm release agentless-mcpgw-pingid, ping-devops-curtismuir. Direct host mcpgw-pingid3.ai-demo.ping-devops.com." },
-                  { label: "Sidecars", value: "None." },
+                  { label: "Sidecars", value: "Seven, the same as mcpgw-ct-new1 without OpenSearch (since 2026-12-06)." },
                 ]} />
               </Card>
               <Card title="Shared Redis (privilege-redis)">
@@ -405,9 +405,8 @@ export default function PrivilegeMcpLearningPage({ embedded = false }) {
                 out for about 10 minutes. Clients that move sign in again.</li>
               <li><strong>A sidecar app needs its sidecar on the node that takes the call.</strong>{" "}
                 Its backend is <code>{"http://localhost:<port>"}</code> in that node&apos;s pod,
-                and the nodes run different sidecar lists. A client that hashes such an app to a
-                node without the sidecar gets <code>connection refused</code>. Measured on
-                2026-12-05: pool2 refuses every sidecar port, pool1 all but 8080, 8082 and 8083.</li>
+                so every node must run it. Since 2026-12-06 all three run the same seven; before that,
+                pool2 ran none and its clients of those apps got <code>connection refused</code>.</li>
             </ul>
 
             <h3 className="pu-h3">How a client connects</h3>
@@ -509,7 +508,7 @@ oidc:
                 ["gatewayHostname", "Every node", "The address a node advertises to the others: its in-cluster Service name. Left empty it advertises the public host, which does not serve 8690, and the other nodes time out."],
                 ["hostPathSuffix", "mcpgw-ct-new1, mcpgw-ct-pool2", "Keeps two releases with the same name on one Kubernetes node from writing into one log and recordings directory."],
                 ["redis.urlSecret.name", "Every node", "Sets MCPGW_REDIS_URL from privilege-redis-url, so registrations are shared. A node that cannot reach Redis when it starts exits after 6 attempts."],
-                ["extraContainers", "Each node", "Sidecar MCP servers. Their apps expect the backend on the localhost of whichever pod takes the call; today the lists differ by node."],
+                ["extraContainers", "Each node", "Sidecar MCP servers. Their apps expect the backend on the localhost of whichever pod takes the call; all three nodes run the same seven, so a new sidecar goes on every node."],
               ]}
             />
 

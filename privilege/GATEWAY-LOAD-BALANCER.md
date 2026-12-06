@@ -21,8 +21,8 @@ Related: [CURRENT-CONFIGURATION.md](CURRENT-CONFIGURATION.md), [LESSONS-LEARNED.
 | Node | Helm release / Deployment | Namespace | Direct public host | Sidecar MCP servers in its pod |
 | --- | --- | --- | --- | --- |
 | `mcpgw-ct-new1` | `agentless-mcpgw` / `agentless-mcpgw` (the same release renders the load balancer) | `ping-devops-curtismuir` | none of its own: `mcpgw.ai-demo…` reaches it through the load balancer | 8: `mcp-brave`, `mcp-grafana`, `mcp-banking-rest`, `mcp-pingone`, `mcp-openapi-banking`, `mcp-promptguard`, `guardrail-probe`, `opensearch-mcp-server` |
-| `mcpgw-cm-pool1` | `agentless-mcpgw-pingid` | `ping-devops-cmuir` | `mcpgw-pingid.ai-demo.ping-devops.com` | 3: `mcp-banking-rest`, `mcp-openapi-banking`, `mcp-pingone` |
-| `mcpgw-ct-pool2` | `agentless-mcpgw-pingid` | `ping-devops-curtismuir` | `mcpgw-pingid3.ai-demo.ping-devops.com` | none |
+| `mcpgw-cm-pool1` | `agentless-mcpgw-pingid` | `ping-devops-cmuir` | `mcpgw-pingid.ai-demo.ping-devops.com` | 7, since 2026-12-06: the same `localhost` sidecars as new1 (`mcp-brave`, `mcp-grafana`, `mcp-banking-rest`, `mcp-pingone`, `mcp-openapi-banking`, `mcp-promptguard`, `guardrail-probe`); its `mcp-banking-rest` keeps its own upstream (section C) |
+| `mcpgw-ct-pool2` | `agentless-mcpgw-pingid` | `ping-devops-curtismuir` | `mcpgw-pingid3.ai-demo.ping-devops.com` | 7, since 2026-12-06: the same `localhost` sidecars as new1 |
 
 Every node pod also runs `log-tailer`, which ships the gateway's log lines to the `gateway-events` index of
 the OpenSearch in its own namespace. Every node:
@@ -60,7 +60,7 @@ mcpgw-lb pods (x2, HAProxy)  -- consistent hash on client address + app
         |                    |                     |
         v                    v                     v
 mcpgw-ct-new1         mcpgw-cm-pool1         mcpgw-ct-pool2
-(all 8 sidecars)      (3 sidecars)           (no sidecars)
+(all 8 sidecars)      (7 sidecars)           (7 sidecars)
         \____________ one mesh cluster ai-demo-cmuir, one Redis ____________/
 ```
 
@@ -76,7 +76,8 @@ mcpgw-ct-new1         mcpgw-cm-pool1         mcpgw-ct-pool2
 - **Serving.** All three nodes are in one mesh cluster, so each serves every app itself and none forwards to
   another (measured in the two-node layout, section 00). An app whose backend is a full in-cluster Service
   name (for example `http://mcpdemo.ping-devops-cmuir.svc.cluster.local`) works on every node. An app whose
-  backend is `http://localhost:<port>` works only on a node whose pod runs that sidecar (section C).
+  backend is `http://localhost:<port>` works only on a node whose pod runs that sidecar; since 2026-12-06
+  every node runs the seven `localhost` sidecars (section C).
 
 ## C. What the pool gives, and what it does not
 
@@ -87,13 +88,13 @@ mcpgw-ct-new1         mcpgw-cm-pool1         mcpgw-ct-pool2
 | Registered clients survive a node restart or move | Yes, through Redis | Tested 2026-10-04 in both directions (section 00b) |
 | Signed-in sessions survive a move | **No.** Tokens are kept per node; the client registers and signs in again (about 20 s, often without a visible prompt) | Tested 2026-10-04 (section 00b) |
 | Door checks on each node | Pass on all three, 2026-12-05 (full door 18 tools, limited 7, blocked 403, bad key 401) | AI-DEMO-Standalone `GATEWAY-INVENTORY.md`, v1.261204 roll |
-| Sidecar-backed apps on every node | **No: the sidecar lists differ** (section A). pool2 runs none, pool1 runs three | Port probe from inside each node, 2026-12-05 (below) |
+| Sidecar-backed apps on every node | Yes, since 2026-12-06: every node runs the seven `localhost` sidecars (section A) | Port probe from inside each node, before (2026-12-05) and after (2026-12-06), below |
 | Redis outage | Running nodes keep serving; a node that restarts during it exits after 6 attempts | Tested 2026-10-04 (section 00b) |
 
-**The sidecar gap.** An app registered on a `localhost` backend is served by the sidecar in the pod of
-whichever node takes the call. The nodes run different sidecars, so those apps work only on some nodes.
-Measured 2026-12-05 by opening a TCP connection from inside each node's gateway container to the
-`localhost` ports a call is proxied to:
+**The sidecar gap (closed 2026-12-06).** An app registered on a `localhost` backend is served by the
+sidecar in the pod of whichever node takes the call, so every node must run the same sidecars. Until
+2026-12-06 they did not. Measured 2026-12-05 by opening a TCP connection from inside each node's gateway
+container to the `localhost` ports a call is proxied to:
 
 | Port | Sidecar | App(s) on it | new1 | pool1 | pool2 |
 | --- | --- | --- | --- | --- | --- |
@@ -105,25 +106,50 @@ Measured 2026-12-05 by opening a TCP connection from inside each node's gateway 
 | 8085 | `guardrail-probe` | guardrail inspector | open | **refused** | **refused** |
 | 8086 | `mcp-promptguard` | prompt-guard inspector (`http://localhost:8086/inspect`) | open | **refused** | **refused** |
 
-How to repeat it (read-only): `kubectl exec <gateway deploy> -c <gateway container> -- sh -c 'nc -z -w2
-127.0.0.1 <port>'` for each port; on pool1 and pool2 the gateway container is `agentless-mcpgw-pingid`.
+After the rollout on 2026-12-06 all seven ports are open on all three nodes.
 
-What follows from it:
+How to repeat it (read-only): `kubectl exec deploy/<release> -c <gateway container> -- curl -s -o /dev/null
+-m3 http://127.0.0.1:<port>/` for each port; exit code 7 means refused, anything else means something
+listens. The gateway image has no `nc`, so a `nc -z` probe reports every port as refused. On pool1 and pool2
+the gateway container is `agentless-mcpgw-pingid`.
 
-- A client whose pin sends one of those apps to a node marked **refused** gets a failed call. In the
+What the gap meant, and what is left:
+
+- A client whose pin sent one of those apps to a node marked **refused** got a failed call. In the
   two-node layout that call answered `500 dial tcp [::1]:8084: connect: connection refused` (section 00).
   No such call was made on the current pool: no agent key or signed-in client for these apps was at hand.
-- The nodes still advertise those apps' tools. Every node's discovery for `brave`, `banking-openapi` and
-  `:8083` fails at start-up with `connection refused` and keeps the tools found earlier ("keeping the 4
-  tools already discovered"); new1 logs the same lines at start-up, before its own sidecars are up.
+- A node's discovery for `brave`, `banking-openapi` and `:8083` fails at every start-up with `connection
+  refused`, because the gateway starts before its sidecars listen, and keeps the tools found earlier
+  ("keeping the 4 tools already discovered"). It was the same on new1 before the rollout and on pool1 and
+  pool2 after it, so a tool list does not show whether a node can serve an app.
 - Apps on a cluster Service are not affected. The `lab-banking-*` doors proxy to
   `http://mcpdemo.ping-devops-cmuir.svc.cluster.local`, and a `tools/call` of `get_portfolio_summary`
   returned 200 on all three nodes, pool2 included.
-- Not tested: whether an app or key with the prompt-guard or guardrail inspector configured fails closed or
-  open when the inspector port is refused on pool1 or pool2.
+- **No key in use calls an inspector.** From 2026-12-03 to 2026-12-06 the three nodes logged 145 model
+  calls and no guardrail line, and the `mcp-promptguard` and `guardrail-probe` sidecars received no request.
+  The External Guardrail settings of the October rollout (`AGENT-REGISTRY-SIDECAR-ROLLOUT.md`) are not on
+  the keys of tenant `5bfb4e12`. So whether a refused inspector port blocks or passes a call is untested.
+  That rollout left Sidecar Fail Closed off, which should mean fail open. To test it, give one key the ML
+  Sidecar URL of a port nothing listens on (for example `http://localhost:8099/inspect`) and make one call.
 
-Fixes, not yet chosen: run the same sidecar list on every pool node (`sidecars.values.yaml`, plus the
-sidecars' Secrets in each namespace), or register those apps on Service backends instead of `localhost`.
+**The rollout, 2026-12-06.** Each pool node was parked in both load-balancer pods (`state maint`), upgraded
+with `helm upgrade <release> agentless-mcpgw/ --reuse-values -f <file>`, checked (ports, door checks on its
+own host), then put back (`state ready`, `health up`). The file held new1's live `extraContainers` and
+`imagePullSecrets` (`ghcr-pull-secret`), so the sidecars match new1's images and settings exactly; the dry
+runs changed only the gateway Deployment and only added containers. pool2 went to revision 11 and pool1 to
+revision 19; backups are in `~/.config/demo-kit/backups/gw-pool-sidecars-20261206-022403`. All four sidecar Secrets
+(`brave-secrets`, `mcp-grafana-secrets`, `banking-rest-secrets`, `pingone-mcp-secrets`) already existed in
+both namespaces. `opensearch-mcp-server` was not copied: apps reach it by Service name
+(`http://opensearch-mcp-server:9900/mcp`), and on new1 it comes with `opensearch.enabled`, which on a pool
+release would create a second OpenSearch.
+
+**The banking-rest upstream differs by node.** pool1 kept its own `mcp-banking-rest`, whose
+`BANKING_UPSTREAM_URL` is `http://mcp-resource-server.ping-devops-cmuir.svc.cluster.local:8081`. new1 and
+pool2 use `http://mcp-config-standalone-mcp-resource-server.ping-devops-curtismuir.svc.cluster.local:8081`.
+Each reads `BANKING_API_KEY` from `banking-rest-secrets` in its own namespace. The banking REST app can
+therefore answer from a different server depending on the node; pick one upstream.
+
+A new sidecar now has to go on all three releases, or its app fails on the nodes without it.
 
 ## D. Shared Redis
 
@@ -190,10 +216,10 @@ rotation order: section 00b (its commands name the deleted gateway 2; use the re
 
 ## G. Not verified, and open questions
 
-- Sidecar-backed apps through pool2 and pool1 (section C): their ports are refused there (measured
-  2026-12-05); a failed call on the current pool was not reproduced. Decide on one sidecar list for every
-  node or Service backends.
-- Whether a refused inspector port (8085, 8086) on pool1 or pool2 blocks or passes a governed call.
+- The banking-rest upstream differs by node (section C): pick one.
+- Whether a refused or missing inspector blocks or passes a governed call: no key in tenant `5bfb4e12` has an
+  inspector configured, so it needs one set up first (section C).
+- A sidecar-backed app called through each node with a real client (the port probe shows they listen).
 - A full browser sign-in through PingOne on an app that hashes to each node.
 - pool1's and pool2's settings are not in the repo (section E.1).
 - Gateway 3 (`agentless-mcpgw3`) is still installed at 0 replicas on an old tenant: uninstall it (section E.5)
