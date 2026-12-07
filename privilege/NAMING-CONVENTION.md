@@ -35,11 +35,18 @@ this file is the rulebook going forward.
 | Part | Values | Meaning |
 |---|---|---|
 | `prefix` | `lab-` \| `demo-` \| nothing | `lab-` = test/standalone-lab object, disposable. `demo-` = customer-facing demo object, treated as semi-permanent. No prefix = production demo plumbing (AI-DEMO2 core), never renamed without an owner go. |
-| `system` | `banking`, `agg`, `opensearch`, `obo`, `pftoken`, `a2a`, `meridian`, `muse`, `hostile`, `infra` | which backend/system the door fronts |
+| `system` | `banking`, `agg`, `opensearch`, `obo`, `pftoken`, `a2a`, `meridian`, `muse`, `hostile`, `infra`, `aicontrol` | which backend/system the door fronts |
 | `variant` | `full`, `limited`, `blocked`, or a feature word (`hitl`, `governed`, `worker`) | what makes this object different from its siblings |
 
 Examples: `lab-banking-full`, `lab-banking-limited`, `lab-banking-blocked`,
 `lab-agg-limited`, `lab-pftoken-key`, `demo-banking-full` (a future customer-facing triple).
+
+The `aicontrol` system fronts the banking MCP backend like `lab-banking-*`, for ai-control-LAB.
+Spec D5 declares `lab-aicontrol-full`, `lab-aicontrol-limited`, `lab-aicontrol-blocked`,
+`lab-aicontrol-key`, `lab-aicontrol-federated-key`, `lab-aicontrol-full-permit`,
+`lab-aicontrol-limited-permit`, `lab-aicontrol-key-grant` and `lab-aicontrol-federated-key-grant`. The federated key's custodian
+is a `NonHumanIdentity` and it has no `VirtualKey` (§4). The owner creates these objects;
+no `-blocked` permit exists, following §2.
 
 **AI policies** (Cedar objects such as a human-in-the-loop hold): `<prefix>-<system>-<variant>-<what>`, with `<what>` = `hold`, `expiry` or `purpose` (one per door, no tool word), named after the door's family, for example `lab-banking-hitl-hold`, `lab-banking-hitl-expiry`, `lab-opensearch-hitl-hold`, `lab-banking-full-purpose`. The Cedar rule keeps matching the **door** name in `context.app`, so renaming the policy never touches the door. The tag map does not cover AI policies (`apply-tag-schema.mjs` tags apps, keys and PAC policies), so `orphan 0` does not check them; this line is the only guard. A missing hold fails open (the call goes through), so check the held call after any change.
 
@@ -159,6 +166,7 @@ Every object must match exactly one `tag-map-*` family regex in
 | Family | Matches | Tags |
 |---|---|---|
 | `tag-map-banking` | `banking-mcp`, `banking-openapi`, `lab-banking-*` | banking-transfers / governed |
+| `tag-map-aicontrol`, `tag-map-key-aicontrol`, `tag-map-pol-aicontrol` | `lab-aicontrol-*` doors, caller keys, permits and grants | banking-transfers / governed |
 | `tag-map-aggregate` | `aggregate*`, `lab-agg-*` | multi-server-aggregate / governed |
 | `tag-map-opensearch` | `opensearch(-hitl2?)` | access-review-search / governed |
 | `tag-map-hostile` | `hostile-*`, `libre` | hostile-redteam / **hostile** |
@@ -171,10 +179,10 @@ Every object must match exactly one `tag-map-*` family regex in
 | policy families | `<app>-permit`, `<key>-grant`, River principals | inherit their app family |
 
 Every `tag-map-*` family currently in the script (the drift test keeps this list identical to the script; add a name here in the same edit as the script):
-`tag-map-banking`, `tag-map-aggregate`, `tag-map-opensearch`, `tag-map-hostile`, `tag-map-a2a`, `tag-map-catalog`, `tag-map-infra`, `tag-map-idjag`,
+`tag-map-banking`, `tag-map-aicontrol`, `tag-map-aggregate`, `tag-map-opensearch`, `tag-map-hostile`, `tag-map-a2a`, `tag-map-catalog`, `tag-map-infra`, `tag-map-idjag`,
 `tag-map-meridian`, `tag-map-muse`, `tag-map-key-aggregate`, `tag-map-key-a2a`, `tag-map-key-lab-banking`, `tag-map-key-llm`, `tag-map-key-logging`,
-`tag-map-key-idjag`, `tag-map-key-obs`, `tag-map-pol-lab-banking`, `tag-map-pol-lab-idjag`, `tag-map-pol-river`, `tag-map-pol-opensearch`,
-`tag-map-pol-aggregate`, `tag-map-pol-a2a`, `tag-map-scratch`, `tag-map-key-spiffe`, `tag-map-pol-spiffe`, `tag-map-key-hitl`, `tag-map-pol-hitl`, `tag-map-banking-hitl`, `tag-map-pol-banking-hitl`.
+`tag-map-key-idjag`, `tag-map-key-obs`, `tag-map-pol-lab-banking`, `tag-map-pol-aicontrol`, `tag-map-pol-lab-idjag`, `tag-map-pol-river`, `tag-map-pol-opensearch`,
+`tag-map-pol-aggregate`, `tag-map-pol-a2a`, `tag-map-scratch`, `tag-map-key-spiffe`, `tag-map-pol-spiffe`, `tag-map-key-hitl`, `tag-map-pol-hitl`, `tag-map-banking-hitl`, `tag-map-pol-banking-hitl`, `tag-map-key-aicontrol`.
 
 AI policies are not tagged and match no `tag-map-*` family (`apply-tag-schema.mjs` tags apps, keys and PAC policies), so the Cedar gate names in §1 add **no** family and no regex; the drift test checks their words against `provision-cedar-policies.mjs` instead.
 
@@ -248,4 +256,5 @@ names until the owner applies the overlay (`helm upgrade --reuse-values -f gatew
 | 2026-12-07 | No rename. Cedar gate word `purpose` added to §1 (`<door>-purpose`, no tool word, first one `lab-banking-full-purpose`); key `lab-banking-purpose-key` and its grant `lab-banking-purpose-key-grant` added to §3 and to the `tag-map-key-lab-banking` / `tag-map-pol-lab-banking` regexes, before they exist (the AI-DEMO-Standalone step21 script creates them with the owner's go; then `apply-tag-schema.mjs` must report `orphan 0`). The same day the leftover `"testing logging"` purpose was cleared on 9 keys (backups in `~/.config/demo-kit/backups`) | Owner 2026-12-07: lab keys declare a purpose and one gate refuses a call outside it, with a separate key for the live refusal so `-full` keeps meaning all tools |
 | 2026-12-07 | No rename. Both keys created by API (`lab-a2a-llm-unguarded-key`, `lab-a2a-llm-guarded-key`); the tag-map dry run reported `orphan 0`. Owner decision: the tag-map **apply was skipped**, so `lab-a2a-llm-unguarded-key` keeps the accurate `protection: ungoverned-allow-all` (its family `tag-map-key-llm` would set `governed`). **A later `apply-tag-schema.mjs` run will flip it to `governed`**: re-set it afterwards, or give unguarded keys their own family first | An unguarded key labelled `governed` would mislead anyone reading the tags |
 | 2026-12-07 | No rename. The `purpose` gate row in §1 now gives the full Cedar with `resource is Tool`; `lab-banking-full-purpose`, `lab-banking-purpose-key` and `lab-banking-purpose-key-grant` exist (step21 `--apply`, gate Candidate, compiles `Valid` with no warnings); tag schema dry run `orphan 0` | Without `resource is Tool` the console warned that the forbid would also cover the client handshake and `tools/list` |
+| 2026-12-07 | ai-control-LAB D5 objects declared before they exist: system word `aicontrol` (the banking MCP backend), door trio `lab-aicontrol-full` / `-limited` / `-blocked`, keys `lab-aicontrol-key` and `lab-aicontrol-federated-key` (NonHumanIdentity custodian, no VirtualKey), permits `lab-aicontrol-full-permit` / `lab-aicontrol-limited-permit` and grants `lab-aicontrol-key-grant` / `lab-aicontrol-federated-key-grant` (the latter on `lab-aicontrol-full`). Added `tag-map-aicontrol`, `tag-map-key-aicontrol` and `tag-map-pol-aicontrol`; no rename script entries because these are new objects. Owner creates them after this naming change; then the owner runs the tag schema and requires `orphan 0`. | ai-control-LAB presents all AI Control features in one PingAir chat (spec `2026-12-07-ai-control-lab.md`, D5) |
 | 2026-12-07 | No rename. The live toggle on `lab-a2a-llm-guarded-key` now flips `AIGuardConfig.Enabled` (the whole AI Guard), not `Detectors.webhook`: measured live, with only the webhook off the gateway's built-in detector still blocked the leaked reply (`malicious_content`), so the demo could not show a leak. Owner decision; the lab still writes that one key and one field only, and re-arms it. Same day, owner: that key's `Webhook.Roles` dropped `system_prompt` (AI-DEMO2 #3785). Lab PR: privilege-a2a-anthropic-demo-LAB #96. |

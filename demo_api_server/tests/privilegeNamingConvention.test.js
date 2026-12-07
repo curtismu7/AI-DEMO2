@@ -34,6 +34,17 @@ const hasFamily = (name) => FAMILIES.some((f) => new RegExp(f.regex).test(name))
 const rows = (marker) => [...block(RENAME_SCRIPT, marker).matchAll(/\[\s*'([^']+)'\s*,\s*'([^']+)'/g)].map((m) => ({ from: m[1], to: m[2] }));
 const APPS = rows('const APPS = [');
 const KEYS = rows('const KEYS = [');
+const AICONTROL_OBJECTS = [
+  'lab-aicontrol-full',
+  'lab-aicontrol-limited',
+  'lab-aicontrol-blocked',
+  'lab-aicontrol-key',
+  'lab-aicontrol-federated-key',
+  'lab-aicontrol-full-permit',
+  'lab-aicontrol-limited-permit',
+  'lab-aicontrol-key-grant',
+  'lab-aicontrol-federated-key-grant',
+];
 
 // The system words are the backticked values in the `system` row of the §1 table.
 const systemRow = DOC.split('\n').find((l) => /^\|\s*`system`\s*\|/.test(l));
@@ -43,7 +54,12 @@ const VARIANT = '[a-z0-9]+(?:-[a-z0-9]+)*';
 describe('privilege/NAMING-CONVENTION.md is a live standard', () => {
   it('names the system words the grammar accepts', () => {
     expect(SYSTEMS.length).toBeGreaterThanOrEqual(8);
-    expect(SYSTEMS).toEqual(expect.arrayContaining(['banking', 'agg', 'obo', 'pftoken']));
+    expect(SYSTEMS).toEqual(expect.arrayContaining(['banking', 'agg', 'obo', 'pftoken', 'aicontrol']));
+  });
+
+  it.each(AICONTROL_OBJECTS.map((name) => [name]))('%s is declared in D5 and fits a tag-map family', (name) => {
+    expect(DOC).toContain(`\`${name}\``);
+    expect(hasFamily(name)).toBe(true);
   });
 
   it('has an app and key table to check', () => {
