@@ -41,8 +41,8 @@ category's block threshold makes the gateway block:
 one unit per message (measured 2026-12-07: a user/assistant/user call arrived as 2 request units,
 and the reply as 1 response unit). Classifying them all cost one pass per turn, so a long agent
 loop overran the inspector timeout and went through uninspected. The sidecar now remembers the
-texts it has classified as allowed (a SHA-256 of engine, rails, direction and text; never the
-text; 20,000 entries, least recently used dropped first) and skips only those. Anything new,
+texts it has classified as allowed (a SHA-256 of tenant, user, app, engine, NeMo rails,
+direction and text; never the text; 20,000 entries, least recently used dropped first) and skips only those. Anything new,
 invented, flagged, or whose check failed or never finished is classified, so a turn that slipped
 through on a timeout is caught on the next call. The demo trigger phrase is matched before the
 cache. The cache is per pod: a conversation that moves between gateway nodes is classified

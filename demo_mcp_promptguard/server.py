@@ -36,7 +36,8 @@ PORT = int(os.environ.get("PORT", "8086"))
 # The gateway sends every user turn of a conversation on every LLM call (one unit per message),
 # so classifying them all costs one pass per turn and long agent loops overran the inspector
 # timeout. The sidecar remembers texts it has already classified as allowed (a hash, never the
-# text) and skips only those: anything new, invented, flagged or not yet finished is classified.
+# text), per tenant, user and app, and skips only those: anything new, invented, flagged or not
+# yet finished is classified.
 # Set PROMPTGUARD_CHECK_ALL_UNITS=1 to classify every unit on every call.
 CHECK_ALL_UNITS = os.environ.get("PROMPTGUARD_CHECK_ALL_UNITS", "") == "1"
 ALLOWED_CACHE_SIZE = 20000
@@ -277,7 +278,10 @@ def make_handler(manager):
                 stats = {}
                 with lock:
                     engine = manager.active_engine()
-                    context = [engine, config["rails"]]
+                    # Scoped to the caller, so a cache hit's faster reply says nothing about other
+                    # tenants' or users' texts. The classifier ignores rails; only NeMo's verdict uses them.
+                    context = [req.get("tenant"), req.get("user"), req.get("app_name"), engine,
+                               config["rails"] if engine == "nemo" else None]
                     findings = to_findings(units, manager, config["demo"], config["rails"],
                                            allowed, context, stats)
             except Exception as e:  # gateway's Fail Closed setting decides what a 5xx means

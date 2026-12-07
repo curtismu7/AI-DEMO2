@@ -817,7 +817,6 @@ def test_when_injection_and_pii_both_fire_both_categories_are_flagged():
     assert "rails: regex_pii, presidio_pii)" in findings[1]["messages"][0], "one PII finding, not one per PII rail"
 
 
-
 def counting_checks(results_by_text, fail_on=()):
     class Manager:
         def __init__(self): self.seen = []
@@ -904,6 +903,29 @@ def test_the_allowed_cache_is_bounded_and_evicts_the_oldest():
     assert "a" not in cache and "b" in cache and "c" in cache
 
 
+def test_the_allowed_cache_keeps_a_key_that_was_read_recently():
+    cache = AllowedCache(size=2)
+    cache.add("a")
+    cache.add("b")
+    assert "a" in cache          # reading "a" makes "b" the least recently used
+    cache.add("c")
+    assert "a" in cache and "b" not in cache and "c" in cache
+
+
+def test_the_cache_is_scoped_to_tenant_user_and_app():
+    import io, contextlib
+    manager = counting_checks({"same text": SAFE})
+    with patch.object(server, "CHECK_ALL_UNITS", False), running_sidecar(manager) as base, \
+            contextlib.redirect_stdout(io.StringIO()):
+        for who in ({"tenant": "A", "user": "u1", "app_name": "anthropic"},
+                    {"tenant": "B", "user": "u1", "app_name": "anthropic"},
+                    {"tenant": "A", "user": "u2", "app_name": "anthropic"},
+                    {"tenant": "A", "user": "u1", "app_name": "openai"},
+                    {"tenant": "A", "user": "u1", "app_name": "anthropic"}):
+            http_call(base, "/inspect", "POST", dict(who, units=user("same text")), origin=None)
+    assert manager.seen == ["same text"] * 4     # the last caller repeats the first and hits the cache
+
+
 def test_inspect_log_line_counts_classified_units_and_check_all_disables_the_cache():
     import io, contextlib
     for check_all, expected in ((False, "3 unit(s), classified 1 -> allow"), (True, "3 unit(s), classified 3 -> allow")):
@@ -915,6 +937,7 @@ def test_inspect_log_line_counts_classified_units_and_check_all_disables_the_cac
             status, _, body = http_call(base, "/inspect", "POST", {"units": user("a", "b", "c")}, origin=None)
         assert status == 200 and body == {"findings": []}
         assert "promptguard: " + expected in buf.getvalue(), buf.getvalue()
+
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
