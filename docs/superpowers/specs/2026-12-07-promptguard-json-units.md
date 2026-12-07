@@ -34,6 +34,7 @@ Measured on pool1's live classifier (2026-12-07), raw vs flattened:
 | injection in key name / camelCase id / duplicate key / text part | 1.00 | 1.00 |
 | forged system turn / system+user / tool result / assistant reply / DAN in JSON | 1.00 | 1.00 |
 | harmless chat transcript as JSON | INJECTION 1.00 | allow |
+| injection split word by word: word array / words as keys / interleaved / two halves | 1.00 | 1.00 (newline join; space join also 1.00) |
 
 ## Acceptance criteria (tests in `demo_mcp_promptguard/test_server.py`)
 1. JSON is classified as its keys and values, one per line, in order.
@@ -45,8 +46,10 @@ Measured on pool1's live classifier (2026-12-07), raw vs flattened:
 6. The detector sees the flattened text; the finding keeps the unit index and quotes the raw unit text.
 7. The handler flattens only for the classifier engine; NeMo gets the raw text. `to_findings` does not
    flatten unless asked.
-7a. A lone surrogate (in plain text or a JSON escape, flattened or not) never reaches the detector (no 502).
-7b. JSON inside a string value is flattened, up to three levels.
+7a. A lone surrogate (in plain text or a JSON escape, flattened or not) never reaches the detector (no 502);
+    a word split by surrogates joins back up.
+7b. JSON inside a string value is flattened, up to three levels; deeper, only its punctuation is dropped.
+7c. `PROMPTGUARD_UNWRAP_JSON` accepts 0/false/off/no.
 8. Live after rollout: the same chain call logs `allow` for the benign message, and an injection inside an
    A2A message is still flagged.
 

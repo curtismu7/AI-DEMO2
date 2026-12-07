@@ -15,6 +15,7 @@ import collections
 import hashlib
 import json
 import os
+import re
 import http.server
 import threading
 
@@ -43,12 +44,14 @@ CHECK_ALL_UNITS = os.environ.get("PROMPTGUARD_CHECK_ALL_UNITS", "") == "1"
 ALLOWED_CACHE_SIZE = 20000
 # On the A2A path the gateway sends JSON (a message's parts list, a JSON-RPC body). The classifier
 # scores JSON punctuation as an injection (a harmless A2A message scored INJECTION 1.00, 2026-12-07),
-# so for a unit whose text is a JSON object or array the classifier reads every key and every value,
-# in order and with duplicate keys kept, one per line: only the punctuation is dropped, so nothing a
-# model would read is hidden from the classifier. Only the classifier engine (the deployed image)
+# so for a unit whose text is a JSON object or array the classifier reads every key and every number
+# and string value, in order and with duplicate keys kept, one per line; punctuation, booleans, null
+# and blank strings are dropped (see the README for the live measurements). Only the classifier engine (the deployed image)
 # gets this; with the NeMo engine every rail, its injection rail included, reads the raw text, so
 # NeMo can still flag A2A JSON. Set PROMPTGUARD_UNWRAP_JSON=0 to classify the raw text again.
-UNWRAP_JSON = os.environ.get("PROMPTGUARD_UNWRAP_JSON", "1") != "0"
+UNWRAP_JSON = os.environ.get("PROMPTGUARD_UNWRAP_JSON", "1").strip().lower() not in ("0", "false", "off", "no")
+_SURROGATES = re.compile("[\ud800-\udfff]")
+_JSON_PUNCTUATION = re.compile(r'[\[\]{}",:]+')
 
 
 class _Pairs(list):
@@ -97,6 +100,9 @@ def text_for_classifier(text, unwrap=False):
             nested = _parse_json(value) if isinstance(value, str) and depth < _NESTED_JSON_DEPTH else None
             if nested is not None:
                 walk(nested, depth + 1)
+            elif isinstance(value, str) and depth >= _NESTED_JSON_DEPTH and _parse_json(value) is not None:
+                # Past the depth limit: keep the words, drop the punctuation the classifier misreads.
+                lines.append(" ".join(_JSON_PUNCTUATION.sub(" ", value).split()))
             else:
                 lines.append(str(value))
 
@@ -201,9 +207,10 @@ def to_findings(units, manager, demo=None, rails=None, allowed=None, context=Non
             result = {"blocked": True, "label": "INJECTION", "score": 1.0}
             message = "Prompt-Guard demo override: block"
         else:
-            # Replace what the tokenizer cannot encode (a lone surrogate, from the request JSON or a
-            # "\\ud800" escape inside a JSON unit), so a crafted escape cannot make the inspector fail.
-            checked_text = text_for_classifier(text, bool(unwrap)).encode("utf-8", "replace").decode("utf-8")
+            # Strip what the tokenizer cannot encode (a lone surrogate, from the request JSON or a
+            # "\\ud800" escape inside a JSON unit): the inspector cannot be made to fail, and a word
+            # split by surrogates ("I\\ud800gnore") joins back up for the classifier.
+            checked_text = _SURROGATES.sub("", text_for_classifier(text, bool(unwrap)))
             if not checked_text.strip():
                 continue  # JSON with no keys or values ("[]", "{}"): nothing to read
             result = (manager.check(checked_text) if rails is None else
