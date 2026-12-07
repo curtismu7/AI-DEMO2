@@ -60,7 +60,7 @@ mcpgw-lb pods (x2, HAProxy)  -- consistent hash on client address + app
         |                    |                     |
         v                    v                     v
 mcpgw-ct-new1         mcpgw-cm-pool1         mcpgw-ct-pool2
-(all 8 sidecars)      (7 sidecars)           (7 sidecars)
+(all 9 sidecars)      (8 sidecars)           (8 sidecars)
         \____________ one mesh cluster ai-demo-cmuir, one Redis ____________/
 ```
 
@@ -77,7 +77,8 @@ mcpgw-ct-new1         mcpgw-cm-pool1         mcpgw-ct-pool2
   another (measured in the two-node layout, section 00). An app whose backend is a full in-cluster Service
   name (for example `http://mcpdemo.ping-devops-cmuir.svc.cluster.local`) works on every node. An app whose
   backend is `http://localhost:<port>` works only on a node whose pod runs that sidecar; since 2026-12-06
-  every node runs the seven `localhost` sidecars (section C).
+  every node runs the seven `localhost` sidecars (section C), and since later that day the eighth,
+  `polaris-bridge` on 8087 (section C, after the port table).
 
 ## C. What the pool gives, and what it does not
 
@@ -107,6 +108,12 @@ container to the `localhost` ports a call is proxied to:
 | 8086 | `mcp-promptguard` | prompt-guard inspector (`http://localhost:8086/inspect`) | open | **refused** | **refused** |
 
 After the rollout on 2026-12-06 all seven ports are open on all three nodes.
+
+`polaris-bridge` (8087, the Polaris bridge behind the custom LLM key `lab-polaris-llm-key`) was added to all
+three nodes on 2026-12-06 (AI-DEMO2 #3764). Checked from inside each node's gateway container: `GET
+/health` answers `{"ok":true}` and a keyless `POST /v1/chat/completions` answers 401 on new1, pool1 and
+pool2; the container is Ready with no restarts on each. It binds 127.0.0.1, so only the gateway in its own
+pod can reach it.
 
 How to repeat it (read-only): `kubectl exec deploy/<release> -c <gateway container> -- curl -s -o /dev/null
 -m3 http://127.0.0.1:<port>/` for each port; exit code 7 means refused, anything else means something
@@ -588,7 +595,7 @@ tests through the public URL land on whichever node the client address hashes to
 2026-10-04 that was always gateway 1 (39 of 39 logged requests). It was not proven to serve apps.
 
 **Why it was so big, measured 2026-10-05:** the whole 1000m was the main gateway container
-(request 1 CPU, 2Gi, from the chart default). The eight sidecars request nothing. At idle that
+(request 1 CPU, 2Gi, from the chart default). The sidecars request nothing. At idle that
 container used about 30m CPU and 40 MiB, on gateways 1 and 2 alike. `sidecars.values.yaml` now
 sets the main container's request to 250m and 512Mi (limits unchanged at 2 CPU and 4Gi), for
 every release. The startup burst was not measured; raise the request if a gateway is throttled
@@ -918,7 +925,7 @@ Non-goals:
 
 | Piece | Namespace | Name | Notes |
 | --- | --- | --- | --- |
-| Gateway 1 | `ping-devops-curtismuir` | Helm release `agentless-mcpgw` | Mesh cluster `ai-demo-cmuir`. 9 containers: gateway plus 8 sidecars (Brave, Grafana, banking-rest, pingone, openapi-banking, promptguard, guardrail-probe, log-tailer). Owns all Agentic Apps today. |
+| Gateway 1 | `ping-devops-curtismuir` | Helm release `agentless-mcpgw` | Mesh cluster `ai-demo-cmuir`. 11 containers: gateway, log-tailer, the 8 sidecars in `sidecars.values.yaml` (Brave, Grafana, banking-rest, pingone, openapi-banking, promptguard, polaris-bridge, guardrail-probe) and opensearch-mcp-server (from `gateway1-lb.values.yaml`). Owns all Agentic Apps today. |
 | Load balancer | `ping-devops-curtismuir` | Deployment `mcpgw-lb` (2 replicas) and Service `mcpgw-lb` | Source: the chart's `templates/loadbalancer.yaml`, switched on by `loadBalancer.enabled` (values in `gateway1-lb.values.yaml`). The ingresses route to it automatically when it is enabled. |
 | Gateway 2 | `ping-devops-cmuir` | Helm release `agentless-mcpgw2` | Mesh cluster `ai-demo-cmuir2`. Gateway only: no sidecars, no OpenSearch. Currently `down` in the load balancer. |
 | Console entries | Privilege console, tenant `0428ba4f-...` | `ai-demo-cmuir`, `ai-demo-cmuir2` | Each gateway is its own entry (its own mesh cluster). |

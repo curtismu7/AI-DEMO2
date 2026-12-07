@@ -38,8 +38,9 @@
 # is a build artifact that goes stale and drops these local template additions.
 #
 # Ports in use: 8080 mcp-openapi-banking, 8081 mcp-grafana, 8082 mcp-banking-rest,
-# 8083 mcp-pingone, 8084 mcp-brave, 8085 guardrail-probe, 8086 mcp-promptguard.
-# A new sidecar takes 8087.
+# 8083 mcp-pingone, 8084 mcp-brave, 8085 guardrail-probe, 8086 mcp-promptguard,
+# 8087 polaris-bridge.
+# A new sidecar takes 8088.
 
 # BOTH names, and both must exist in each gateway namespace (checked 2026-12-03):
 # ghcr-pull-curtismu7 reads the four private ghcr.io/curtismu7/ai-demo2-mcp-* images below
@@ -267,6 +268,28 @@ extraContainers:
         memory: 700Mi
       limits:
         memory: 1536Mi
+
+  # Polaris bridge, source demo_polaris_bridge/: OpenAI chat completions in, Anthropic Messages
+  # out to Polaris. The custom LLM key lab-polaris-llm-key points here with Base URL
+  # http://localhost:8087 (no /v1: the gateway appends /v1/chat/completions). It holds no
+  # secret: the gateway injects the key's Real key as the bearer and the bridge forwards it.
+  # Bound to 127.0.0.1 so only the gateway in this pod can reach it; a kubelet httpGet probe
+  # hits the pod IP and would fail, hence the exec probe.
+  - name: polaris-bridge
+    image: ghcr.io/curtismu7/ai-demo2-polaris-bridge:sha-26f6f8020c71cbda307df43979f031c5ce0b41ea
+    imagePullPolicy: Always
+    env:
+      - name: HOST
+        value: "127.0.0.1"
+      - name: PORT
+        value: "8087"
+    ports:
+      - containerPort: 8087
+    readinessProbe:
+      exec:
+        command: ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8087/health"]
+      initialDelaySeconds: 3
+      periodSeconds: 10
 
   # CONTRACT DISCOVERY, TEMPORARY. Point the console's External Guardrail
   # "ML Sidecar URL" at http://localhost:8085/inspect, make one governed call,
