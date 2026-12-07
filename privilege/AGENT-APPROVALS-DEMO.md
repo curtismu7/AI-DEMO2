@@ -26,11 +26,15 @@ Ping support, why the notification channels are not part of any demo yet.
 That loop — request, console decision, time-bound grant — is the feature.
 Do the whole demo inside the console and it is complete.
 
-## What does not work (do not demo, do not promise)
+## Slack measured on the current tenant — 2026-12-07
 
-**Slack and Mattermost notifications never dispatch on this tenant.** The
-flow's notification leg is dead — not degraded: the dispatcher never
-attempts delivery, and nothing errors anywhere.
+The statement below is the **October 2026, old-tenant `approvalreqs` history**, not today's result for native `agentapprovals` holds. On 2026-12-07 a real `lab-banking-hitl` `transfer_funds` hold returned HTTP 403 `pending_approval` and its request immediately gained an `ApproverNotifications` entry of type Slack with a DM channel and Slack message id. `SlackMessageTs` was the literal string `notified`.
+
+This is a **partial result**, not full Slack-approval verification. The current Slack account could not read the addressed approver's DM, and no public-channel message appeared. The measured path produced an **approver-DM reference**; it does not prove actual receipt, that every member of an approver group is notified, or that a particular Slack user will match a particular Privilege approver. Slack-button decisions remain untested. Today's approver must still use the console; the exact evidence and the no-retry terminal outcome are in [SLACK-APPROVALS-RETEST.md](SLACK-APPROVALS-RETEST.md).
+
+## October history: `approvalreqs` did not dispatch
+
+**On the old tenant in October, Slack and Mattermost notifications never dispatched for this `approvalreqs` matrix.** The flow's notification leg never produced a timestamp or event in those requests. Do not reuse that result to describe the newer held-call path measured above.
 
 Verified across every cell of the matrix, 2026-10-12 → 10-13:
 
@@ -71,9 +75,7 @@ arm64 images.)
    is refused by the harness by design; the decision belongs to a person).
 4. Point at the terminal state and the audit trail: who decided, when, what
    it granted, and when the grant dies.
-5. If asked "does it notify Slack?": **"Delivery is an open Ping support
-   case; today the approver is notified in the console."** Do not claim
-   channel delivery.
+5. If asked "does it notify Slack?": **"The current tenant recorded a native approver-DM channel/message reference, but receipt by the intended recipient and Slack-button decisions are not verified; use the console."** Do not claim public-channel delivery or a working Slack approval loop.
 
 ## Related records
 

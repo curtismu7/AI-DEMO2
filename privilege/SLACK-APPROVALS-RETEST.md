@@ -1,8 +1,44 @@
 # Slack approval delivery: owner retest runbook
 
-November 30, 2026 · runbook, **not yet run**
+November 30, 2026 · runbook, **run 2026-12-07: outcome C (partial)**
 
-Status: drafted 2026-11-30 from our own records only. Nothing in this file was run against a tenant, a Slack workspace or any API; every step below is for the owner to run. Audience: the owner, at the keyboard, console first. No secret, tenant id, workspace URL or channel id belongs in this file or in the repo.
+Status: drafted 2026-11-30 from our own records only, then exercised on 2026-12-07. Audience: the owner, at the keyboard, console first. No secret, tenant id, workspace URL or channel id belongs in this file or in the repo.
+
+## Retest result — 2026-12-07: native HITL direct-message reference recorded
+
+**Outcome C.** Within seconds of a real held MCP call on the current tenant, the native integration recorded an `ApproverNotifications` entry containing a Slack DM channel id and message id. `SlackMessageTs` is the literal string `notified`, not a Slack timestamp. This is evidence about the request object, not observed delivery to the intended Slack recipient: the signed-in Slack account could not read that DM and there was no channel message.
+
+**Separate October's `approvalreqs` silence from today's `agentapprovals` reference evidence.** The earlier result applies to the October `approvalreqs` matrix on the old tenant; this run does not independently establish what the native integration sent to Slack.
+
+### Setup actually exposed by this console
+
+1. **Infrastructure → Integrations → All Integrations → Slack Bot**. Create a named integration and choose Continue. Privilege starts Slack OAuth; the owner selects/signs in to the personal workspace and authorizes the requested bot scopes. Completion redirects to Ping's product-information page. Return to **Integrations → Active** and verify `Status: Success`; that landing page is not itself evidence of authorization.
+2. The active integration screen shows **Channel-Account linking** for AWS/GCP/Azure. Do not link a cloud account for an MCP/HITL notification test.
+3. Turn on **Enable HITL — applies to every linked channel**. Verify that it still says Enabled after reloading. In this test the integration spec had `Hitl: true` on its first read-back.
+4. The OAuth flow automatically registered the personal workspace's `#general` and `#random` channels. There was no channel picker to operate. No channel bot invitation or channel notification was needed for the observed direct-message reference; the workspace owner saw PingOne Privilege under Apps in Slack.
+5. The request object recorded a **Slack DM channel and message reference**, not a message in either registered public channel. The current Slack account could not open it, and the approver-to-Slack recipient mapping was not established. Do not equate the stored reference with verified receipt by an approver or guess the recipient-match rule.
+
+### Held-call measurements
+
+- Before this run: the console showed three healthy **PrivateAIGw** nodes. A read-only `proxycontrollers` collection query returned an empty collection, not October's named controller with an empty `MedusaNodes` field. No proxy/egress controller was added. Tenant MFA remained Enabled; no MFA or approver-object setting was changed.
+- `lab-banking-hitl` already had its `transfer_funds` grants on all three AI Gateway nodes (`gw-policy-check.sh`). Its AI policy `lab-banking-hitl-hold:1` was Active and selected its approver group.
+- At **16:18:07Z** one MCP `tools/call transfer_funds`, carrying only invented account labels and amount `1`, returned HTTP **403** with `status: pending_approval`, `lab-banking-hitl-hold:1`, an instruction id and a five-minute request TTL. No transfer executed.
+- The corresponding `agentapprovals` object recorded one `Slack` `ApproverNotifications` entry immediately, with a DM channel and message id. Its event list was empty while pending and `SlackMessageTs` was `notified`.
+- Slack could not show that DM to the current account (`You do not have access to this channel`); `#general` had no request message. This is why the result is C, not A.
+- A second `agentapprovals` request at 14:58:23Z, created before the integration, had `SlackMessageTs: notified`, an empty notification list and expired unacted. That alone was not used as evidence of delivery.
+- At **16:19:11Z** the owner approved the test request in the console. The record is terminal `Approved`; the audit event names the signed-in approver. The owner had selected **Reject** in the assistant's question, so this UI outcome is explicitly reported as inconsistent rather than rewritten. **No approved retry was sent; the transfer never executed.** Slack-button behavior remains untested.
+- A separate credential troubleshooting attempt preceded this call; it is outside this evidence-focused result. No credential was created, rotated or printed.
+
+### What this does and does not establish
+
+- **Established:** native Slack authorization, the HITL toggle persisting, automatic channel registration, a genuine held `agentapprovals` request, and a Slack DM channel/message reference on that request.
+- **Not established:** that the intended human saw the DM, that all group members were notified, that channel notifications occur, or that Slack buttons authenticate/bind/consume a decision correctly. Console approval remains the verified decision surface.
+- **Next experiment, only with the owner's go:** select a single test approver whose Privilege email matches a Slack account the owner controls, generate one synthetic hold, verify that exact account's DM and its request binding. Do not change a shared production approver's email merely to force a match.
+- **Not tried:** API-created `approvalreqs`, October's subscription variants, Mattermost, Teams, new Privilege doors/keys/policies, API edits to integration objects, a second workspace, channel posts, or any Slack-button decision.
+
+The original runbook follows, including steps that this version of the console does not expose. Treat it as historical procedure, not an instruction to add channel wiring. Its unknowns about the HITL toggle and integration path are resolved by the measured setup above; its expected public-channel shape was not observed.
+
+---
 
 How to read the tags on each claim:
 
@@ -27,14 +63,14 @@ The Ping deck says approvals can be sent to Slack [Ping claim, UNVERIFIED; as re
 Three things changed since October, and any of them could change the answer:
 
 1. **Nodes.** The tenant now has enrolled gateway nodes (see [CURRENT-CONFIGURATION.md](CURRENT-CONFIGURATION.md)). Caution: AI gateway nodes (`PrivateAIGw`) were already enrolled in October (from 2026-10-03, [NEW-DEMO-ENVIRONMENT.md](NEW-DEMO-ENVIRONMENT.md)) while the proxy controller's `MedusaNodes` list was still empty, so "a node exists" alone does not tell us whether a node *carries notification egress* [measured 2026-10-13 for the empty list; read 2026-11-30 for the node history]. Whether any node type now does is **[unknown]**, and this retest is the experiment that decides it.
-2. **A new `Hitl` flag.** The swagger baseline dated 2026-10-31 adds `Hitl` to the Slack integration spec. Its full description: it "marks this integration as an approver-facing workspace: HITL gate notifications fan out to every integration with this flag set, not just the first one that can deliver" [read 2026-11-30: absent from the 2026-10-26 baseline, the earliest we hold, present from 2026-10-31]. That wording suggests the flag widens *which* integrations are notified; it does not show the flag is a precondition for any delivery (hypothesis, **[unknown]**). The October report does not say whether our integration carried it. It is the one new setting we can control. Whether the console exposes it as a toggle is **[unknown]**.
+2. **A new `Hitl` flag.** The swagger baseline dated 2026-10-31 adds `Hitl` to the Slack integration spec. Its full description: it "marks this integration as an approver-facing workspace: HITL gate notifications fan out to every integration with this flag set, not just the first one that can deliver" [read 2026-11-30: absent from the 2026-10-26 baseline, the earliest we hold, present from 2026-10-31]. That wording suggests the flag widens *which* integrations are notified; it does not show the flag is a precondition for any delivery (hypothesis, **[unknown]**). The October report does not say whether our integration carried it. It is the one new setting we can control. The 2026-12-07 run observed the toggle, enabled it and read back `Hitl: true`; see the measured setup above.
 3. **The tenant itself.** All October measurements are from the tenant we used then. The gateways and the console moved to a new tenant on 2026-11-24 ([CURRENT-CONFIGURATION.md](CURRENT-CONFIGURATION.md), "move done"), probably on a newer Privilege version. So the retest compares across tenants: October's result is a comparison point, not a like-for-like baseline.
 
 | Outcome | What you see | What it means | What we do |
 |---|---|---|---|
 | **A. Delivery works** | A bot message in the test channel within 10 minutes of a request going Pending, the request records the Slack message timestamp, and an event appears | The deck claim holds on our tenant. Record which of nodes, `Hitl` or the Slack path made the difference | Update [AGENT-APPROVALS-DEMO.md](AGENT-APPROVALS-DEMO.md) and features row 8; the demo may then show Slack, with the console path as backup |
-| **B. Still silent** | No message, no timestamp, no event after the stop rule in section 5 | Delivery is still not demonstrable. October's finding stands with one more data point (today's node list and `Hitl` state), taken on a different tenant than October's, so it is not a like-for-like confirmation | Stop. Add the evidence to the existing Ping support report. Keep the console path as the demo and say "delivery is an open Ping support case" |
-| **C. Partial** | A message arrives for one request path but not the other, arrives with no timestamp recorded, or arrives late (after 10 minutes but inside the 30-minute watch; record the delay) | Delivery works on a narrower path than the deck implies | Record exactly which path; do not generalise |
+| **B. Still silent** | No message, no timestamp, no event after the stop rule in section 5 | Delivery is still not demonstrable. October's finding stands with one more data point (today's node list and `Hitl` state), taken on a different tenant than October's, so it is not a like-for-like confirmation | Stop. Add the evidence to the existing Ping support report. Keep the console path as the demo and retain October's support case as its old-tenant `approvalreqs` history |
+| **C. Partial** | A stored Slack reference is present without recipient-visible verification, a message arrives for one request path but not the other, arrives with no timestamp recorded, or arrives late (after 10 minutes but inside the 30-minute watch; record the delay) | A reference alone proves no receipt; a verified message may show delivery on a narrower path than the deck implies | Record exactly which path; do not generalise |
 
 ## 2. Pre-checks (read-only, nothing is written)
 
@@ -51,7 +87,7 @@ Do these first. If a check fails, fix it or stop before any WRITE step.
    - All measured 2026-10-12/13; do not repeat these API variants, they are already known silent. The new variables are nodes and `Hitl`.
 5. **Do you already have an old Slack integration object on the tenant** from October? The tenant was moved to a new one on 2026-11-24 ([CURRENT-CONFIGURATION.md](CURRENT-CONFIGURATION.md)), so it probably does not **[unknown]**. If one exists, note its name and status; do not reuse it for this test (a clean integration is the cleaner experiment) and do not delete it without the owner's go.
 6. **MFA stays on.** Do not change the tenant's MFA setting for this test (owner decision 2026-11-26). A console sign-in may need a PingID tap; plan for it.
-7. **A HITL door exists to test with.** The October fallback demo used an OpenSearch door with a hold policy; the hold policy is named `lab-opensearch-hitl-hold` ([NAMING-CONVENTION.md](NAMING-CONVENTION.md) change log, 2026-11-28, restored and renamed then). Confirm the door and the hold policy exist in the console. This retest creates **no** new door, key or policy; if you decide to, follow NAMING-CONVENTION.md and update it in the same change.
+7. **A HITL door exists to test with.** The December run used the existing `lab-banking-hitl` door and `transfer_funds` policy as measured above; verify this pair for a repeat. October's OpenSearch door and `lab-opensearch-hitl-hold` are only a historical example, not a prerequisite. This retest creates **no** new door, key or policy; if you decide to, follow NAMING-CONVENTION.md and update it in the same change.
 
 ## 3. The Slack side
 
@@ -72,26 +108,25 @@ Do the steps in order; stop at the first step whose "see" does not happen and go
 
 **Step 1. Read-only baseline (no WRITE).** Console, **Access Request Approvals > HITL Requests** (`/admin/agent-approvals`). See: the tabs Awaiting, Approved, Rejected, Expired, All, Archive [measured 2026-10-12/13]. Note how many requests exist and clear nothing.
 
-**Step 2. Register the Slack integration (WRITE).** Console, the Slack integration screen. The menu label for integrations was not recorded in our docs; write down the exact path you used in your notes (this is the first thing to add back to this file). Add Slack, complete the OAuth install or paste the bot token (section 3, step 3). See: integration `Status` = `Success` [measured 2026-10-12 as the October result], the workspace name shown, **no** token shown anywhere on screen (a screen that shows the token is a finding; do not screenshot it).
+**Step 2. Register the Slack integration (WRITE).** Use **Infrastructure → Integrations → All Integrations → Slack Bot**. Complete OAuth, return to **Integrations → Active** and verify `Status: Success`, as in the measured setup above. A screen that shows a token is a finding; do not screenshot it.
 
-**Step 3. Mark it as an approver-facing workspace (WRITE).** If the integration screen has a toggle or field for HITL, approvals or "approver workspace", turn it on [read 2026-11-30: `Hitl` boolean on the Slack integration spec, swagger 2026-10-31 and later; whether the console shows it is **[unknown]**]. See: the setting saved and shown on re-open. If there is no such control, write "no console control for Hitl" in your notes and continue; do not set it by API in this retest (October's lesson: API-only wiring is not a demoable path).
+**Step 3. Mark it as an approver-facing workspace (WRITE).** Turn on **Enable HITL**, save it and read back that it persists [December: `Hitl: true`; the `Hitl` boolean was present in the 2026-10-31 and later swagger baselines]. Do not set it by API in this retest.
 
-**Step 4. Register the channel (WRITE).** Choose the test channel through the console's own channel picker. See: a channel entry with the channel's name, and no error. Keep the channel id out of the notes you share.
+**Step 4. Record channel registration (read-only in the December flow).** OAuth automatically registered `#general` and `#random`. If the current console offers a channel picker, use its normal console flow; **if no picker appears, do not create API wiring or stop waiting for one**. Record which channels registered automatically. Channel registration is not proof of an approver-visible DM.
 
-**Step 5. Wire the notification subscription (WRITE).** Use the console's own wiring, which was the "select channel" action in October (it wrote a server-level subscription to the channel in webhook mode, [measured 2026-10-12]). If the console has a separate setting for where HITL or approval notifications go, point it at the test channel. See: the subscription or setting persisted on re-open. If the console's own flow offers a bot-mode or node-level setting for where notifications go, use it as the console presents it (October set the bot-mode channel reference by API, not through the console screens, so the console's own path may not have been exercised). Do **not** set any of these by API in this retest, and do not repeat October's API-written variants; they are known silent for `approvalreqs`.
+**Step 5. Check for optional console subscription settings, but do not invent them.** The December console exposed no notification-subscription control, so none was configured and the request still gained a DM reference. If the current console exposes a separate HITL/approval destination, use it as the console presents it. Never repeat October's API-written subscription, webhook-mode or bot-mode variants: they are known silent for `approvalreqs` and are not needed to establish a native `agentapprovals` DM reference.
 
-**Step 6. Create one approval request with an invented action (WRITE).** Two paths exist; run **path A first**, and path B only if A is silent or as the second data point:
+**Step 6. Create one held call with invented data (WRITE).** Use the realistic `agentapprovals` path first, exactly as in the December measurement: one synthetic `transfer_funds` through the existing `lab-banking-hitl` door. A hold must return approval required and create an Awaiting entry without executing the tool. Do not retry after a decision during this notification test.
 
-- **Path A: an access request in the HITL Requests flow** (the object kind `approvalreqs`). Use an invented action, for example `create_transfer` of an invented amount on a governed demo door (October's example used the hostile-mcp-governed app, [AGENT-APPROVALS-DEMO.md](AGENT-APPROVALS-DEMO.md); the OpenSearch hold door in pre-check 7 is the path B door), requested by a demo user, with one approver who is **not** the requester, and a one-hour expiry (the October demo shape, [AGENT-APPROVALS-DEMO.md](AGENT-APPROVALS-DEMO.md) step 1). Whether the console UI can create this request, or whether it needs the console API, is **[unknown]**; October created these by API with the console's own minimal payload. If it needs the API, use the `privilege-console-api` skill route and the same minimal payload. See: status moves New to Pending [measured 2026-10-12/13] and the request appears under the Awaiting tab.
-- **Path B: a held call** (the object kind `agentapprovals`). Call the HITL door's search tool from an MCP client; the hold policy turns the call into an approval request instead of an answer [measured 2026-10-13: call, HOLD, approve in the console, retry, results]. This path needs no hand-built payload and is the realistic one. See: a tool result saying approval is required, then a new entry under Awaiting.
+**Historical alternative, not part of this retest:** October created `approvalreqs` through API variants and used an OpenSearch door for an earlier held-call test. Do not start by repeating those experiments; today's pending-request and DM-reference evidence comes from `agentapprovals`.
 
 **Step 7. Watch for delivery (no WRITE).** Start a stopwatch when the request goes Pending. Watch three places:
 
-1. **Slack**: a bot message in the test channel. See: a message naming the request, the requester and the action (exact layout **[unknown]**; the October expectation was a message with Approve and Deny actions).
+1. **Slack**: check the intended approver's **PingOne Privilege DM**, as well as any auto-registered public channel. December's reference pointed to a DM; no public-channel request appeared, and the signed-in Slack account could not open that DM. A DM reference does not prove the intended recipient can see or decide the request. Do not test a Slack decision during this notification-only pass.
 2. **The request in the console**: open it. See: an event entry for the delivery, and a status that has moved. In October there were **zero events** and the status was never touched [measured 2026-10-12/13].
-3. **The Slack message timestamp on the request** (`SlackMessageTs` on both `approvalreqs` and `agentapprovals` specs, [read 2026-11-30: swagger 2026-11-02]; also `NotifiedLevel`, `ApproverNotifications` on the agent-approval kind). The console may not show it; a read-only `GET` of the request shows it. See: a non-empty timestamp. October: empty on every `approvalreqs` request [measured 2026-10-12/13]; the field is called `RequestStaus.SlackMessageTs` in the October report; for `agentapprovals` no October value is recorded.
+3. **The Slack delivery evidence on the request** (`SlackMessageTs` on both `approvalreqs` and `agentapprovals` specs, [read 2026-11-30: swagger 2026-11-02]; also `NotifiedLevel`, `ApproverNotifications` on the agent-approval kind). The console may not show it; a read-only `GET` of the request shows it. October: empty on every `approvalreqs` request [measured 2026-10-12/13]. December's `agentapprovals` value was the literal string `notified`, **not a timestamp**; its `ApproverNotifications` entry did contain DM channel/message ids. Neither proves recipient-visible Slack delivery.
 
-Pass is outcome A in section 1: message in channel within **10 minutes**, plus a non-empty timestamp or a console event (the 10 minutes is our own threshold, not a Ping figure). The message alone, with an empty timestamp, is outcome C.
+Outcome A requires recipient-visible Slack evidence within **10 minutes** (the originally measured channel shape, or a verified approver DM), plus request evidence. A stored channel/message reference alone is outcome C, even with `SlackMessageTs: notified`: that value is not a timestamp. The 10 minutes is our own threshold, not a Ping figure.
 
 **Step 8. Decide it in the console (WRITE, by a person).** Approve (or deny) in **HITL Requests** as the approver user. Never by API: the decision belongs to a person, and our tooling refuses self-approval by design ([AGENT-APPROVALS-DEMO.md](AGENT-APPROVALS-DEMO.md) demo script step 3). See: a terminal state and the audit showing who decided. Note whether the Slack message changes after the decision (updated, or a follow-up). Deciding from inside Slack is a separate question and **not** part of this retest: a Slack button that calls back into the tenant may need a reachable callback address **[unknown]**.
 
@@ -99,7 +134,7 @@ Record the finish time and write the outcome (A, B or C) at the top of your note
 
 ## 5. Stop rule, and the evidence if it is still silent
 
-**Stop rule.** Stop when any of these is true: (a) outcome A or C is reached; (b) both path A and path B have each had **30 minutes** of watching after Pending, with Step 3 done if the console offers it, and nothing arrived; (c) any step in section 4 errors in a way this file does not describe. Do not try further wiring variants, a second Slack workspace, Mattermost, or API edits to integration objects: October exhausted that matrix, and a longer matrix proves nothing new. Go to section 7 and clean up.
+**Stop rule.** Stop when any of these is true: (a) outcome A or C is reached; (b) the realistic held-call path has had **30 minutes** of watching after Pending, with HITL enabled and read back in Step 3, and nothing arrived; (c) any step in section 4 errors in a way this file does not describe. Do not try further wiring variants, a second Slack workspace, Mattermost, or API edits to integration objects: October exhausted that matrix, and a longer matrix proves nothing new. Go to section 7 and clean up.
 
 **Evidence to capture if silent** (all of it already free of secrets; strip ids and hostnames from screenshots before they leave your machine):
 
@@ -140,8 +175,8 @@ Run this even when the result is silent.
 
 | Step | Where | WRITE? |
 |---|---|---|
-| Remove the notification subscription or setting for the test channel | Console, the place you set it in Step 5 | **WRITE**, owner's go |
-| Remove the channel registration | Console, Slack channels | **WRITE**, owner's go |
+| Remove a notification subscription **only if you configured one**; December configured none | Console, the place you set it in Step 5 | **WRITE**, owner's go |
+| Remove an auto-registered channel **only if you deliberately want to disconnect it**; not required to close the completed request | Console, Slack channels | **WRITE**, owner's go |
 | Remove the Slack integration (or at least turn off its `Hitl` setting) | Console, Slack integration | **WRITE**, owner's go |
 | Decide or expire any open test requests; do not delete the audit trail | Console, HITL Requests | **WRITE**, by a person |
 | Revoke the bot token: remove the app from the workspace, or delete the Slack app (own-app shape), so the token stops working | Slack side | **WRITE** (Slack) |
@@ -153,7 +188,7 @@ Record the finish: what you removed, and the version and date, at the top of you
 
 ## 8. What the lab covers instead
 
-A real Slack channel for approvals is **planned** in `ai-policies-LAB` [owner-stated plan; not yet recorded in the lab's own files, which today describe Slack rows as simulated and block outbound calls, so it needs a deliberate change there]: the lab's own approval flow posting to a real Slack channel, so a demo can show an approval arriving in Slack without depending on the Privilege console's dispatcher. It would prove the Slack leg and the human decision, **not** that Privilege's native delivery works; the retest above is the only thing that proves that. Until the retest returns outcome A, the demo line stays: **"Delivery is an open Ping support case; today the approver is notified in the console"** ([AGENT-APPROVALS-DEMO.md](AGENT-APPROVALS-DEMO.md) demo script step 5). Our failed test is also recorded in [features row 29](../docs/privilege-agent-features.md).
+A real Slack channel for approvals is **planned** in `ai-policies-LAB` [owner-stated plan; not yet recorded in the lab's own files, which today describe Slack rows as simulated and block outbound calls, so it needs a deliberate change there]: the lab's own approval flow posting to a real Slack channel, so a demo can show an approval arriving in Slack without depending on the Privilege console's dispatcher. It would prove the Slack leg and the human decision, **not** that Privilege's native delivery works; the retest above is the only thing that proves that. The current demo line is: **"The current tenant recorded a native approver-DM channel/message reference, but receipt by the intended recipient and Slack-button decisions are not verified; use the console"** ([AGENT-APPROVALS-DEMO.md](AGENT-APPROVALS-DEMO.md) demo script step 5). October's open-support-case wording belongs to its old-tenant `approvalreqs` history, not to the December `agentapprovals` reference evidence. Our failed test is also recorded in [features row 29](../docs/privilege-agent-features.md).
 
 ## What this file does not do
 
