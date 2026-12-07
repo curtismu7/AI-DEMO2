@@ -83,6 +83,12 @@ const FAMILIES = [
     regex: '^(banking-mcp|banking-openapi|banking-aggregate|lab-banking-(full|limited|blocked|hitl|hosted))$',
     tags: { env: 'demo', source: 'ai-demo2', capability: 'banking-transfers', protection: 'governed' },
   },
+  // AI Control lab — governed banking MCP doors
+  {
+    name: 'tag-map-aicontrol',
+    regex: '^lab-aicontrol-(full|limited|blocked)$',
+    tags: { env: 'demo', source: 'standalone-LAB', capability: 'banking-transfers', protection: 'governed' },
+  },
   {
     name: 'tag-map-aggregate',
     regex: '^(aggregate(-limited|-none)?|lab-agg-(full|limited|blocked))$',
@@ -145,6 +151,12 @@ const FAMILIES = [
     regex: '^lab-banking-(full|limited|blocked|hitl|purpose)-key$',
     tags: { env: 'demo', source: 'ai-demo2', capability: 'banking-transfers', protection: 'governed' },
   },
+  // ai-control-LAB MCP keys, including its identity-custodian federated key
+  {
+    name: 'tag-map-key-aicontrol',
+    regex: '^lab-aicontrol-(federated-)?key$',
+    tags: { env: 'demo', source: 'standalone-LAB', capability: 'banking-transfers', protection: 'governed' },
+  },
   {
     name: 'tag-map-key-llm',
     regex: '^(anthropic|openai|ollama|groq|llama\\.cpp|meta\\.[a-z0-9.-]+|pgc-agent-llm|lab-semantic-cache-llm-key|lab-model-fallback-llm-key|lab-model-armor-llm-key|lab-polaris-llm-key|lab-a2a-llm-(main|worker|unguarded|guarded)-key|lab-meridian-llm(-limited|-guarded)?-key|LM-Stuidio|audit-test|local)$',
@@ -198,6 +210,12 @@ const FAMILIES = [
   },
   // PAC policies: console-generated per-principal "River-*" objects and
   // per-door permit rules. Policy names echo the app family they govern.
+  // ai-control-LAB door permits and its caller-key grant
+  {
+    name: 'tag-map-pol-aicontrol',
+    regex: '^lab-aicontrol-((full|limited)-permit|key-grant)$',
+    tags: { env: 'demo', source: 'standalone-LAB', capability: 'banking-transfers', protection: 'governed' },
+  },
   {
     name: 'tag-map-pol-river',
     regex: '^[A-Za-z]+(River|Fork|Mersey)-',
