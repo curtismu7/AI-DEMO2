@@ -142,7 +142,7 @@ const FAMILIES = [
   // gateway-client lab banking keys + LLM proxy keys
   {
     name: 'tag-map-key-lab-banking',
-    regex: '^lab-banking-(full|limited|blocked|hitl)-key$',
+    regex: '^lab-banking-(full|limited|blocked|hitl|purpose)-key$',
     tags: { env: 'demo', source: 'ai-demo2', capability: 'banking-transfers', protection: 'governed' },
   },
   {
@@ -217,7 +217,7 @@ const FAMILIES = [
   // (single declaration: the broader regex also covers the hitl variant, aws-agent-worker-permit and priv-log-agent-grant)
   {
     name: 'tag-map-pol-lab-banking',
-    regex: '^(lab-banking-(full|limited|hitl|hosted)(-permit|-key-grant)?|aws-agent-worker-permit|priv-log-agent-grant)$',
+    regex: '^(lab-banking-(full|limited|hitl|hosted)(-permit|-key-grant)?|lab-banking-purpose-key-grant|aws-agent-worker-permit|priv-log-agent-grant)$',
     tags: { env: 'demo', source: 'ai-demo2', capability: 'banking-transfers', protection: 'governed' },
   },
   {
