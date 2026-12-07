@@ -25,8 +25,11 @@ spec `docs/superpowers/specs/2026-12-06-promptguard-head-tail-windows.md`).
 1. The NeMo engine (`detectors.py`, `NeMoDetector`) still passes `truncation: True` only when its pipeline is
    built, which transformers 5.x ignores, so it reads whole texts: seconds and gigabytes on a long prompt.
 2. `server.py` runs each `/inspect` under one lock, so concurrent calls queue and the last waits for all.
-3. The 11 keys that use the inspector allow 1000 ms with Fail Closed off. Even fixed, a 10 KB prompt takes about
-   1.9 s and an 8-text conversation about 5.3 s on 2 CPUs, so those calls still pass uninspected.
+3. The 11 keys that use the inspector allowed 1000 ms with Fail Closed off. Even fixed, a 10 KB prompt takes about
+   1.9 s and an 8-text conversation about 5.3 s on 2 CPUs, so those calls still passed uninspected. 2026-12-07:
+   the keys now allow 5000 ms (owner), and the sidecar checks only the newest request unit of each role
+   (`PROMPTGUARD_CHECK_ALL_UNITS`, spec `docs/superpowers/specs/2026-12-07-promptguard-newest-unit.md`), so the
+   time no longer grows with the number of turns. Fail Closed is still off.
 4. The middle of a text over 510 tokens is not read (owner decision); padding an injection hides it.
 
 **Why it wasn't fixed now.** The NeMo engine is opt-in and not in the deployed image; the key timeout and Fail

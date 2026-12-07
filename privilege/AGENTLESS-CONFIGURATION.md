@@ -14,7 +14,7 @@ publishes no spec for it. This contract was recovered from the gateway binary's
 Its default model is the public `protectai/deberta-v3-base-prompt-injection-v2`
 (builds with no HF token); Meta Prompt-Guard also works but is gated, via
 `PROMPTGUARD_MODEL` + a build `HF_TOKEN`. The sidecar logs one verdict line per
-`/inspect` (`kubectl logs -c mcp-promptguard` → `N unit(s) -> allow` or
+`/inspect` (`kubectl logs -c mcp-promptguard` → `N unit(s), checked M -> allow` or
 `-> Prompt-Guard flagged INJECTION (1.00)`) — the live proof-of-fire for a demo.
 
 **Config in the console panel:** enable the **External Guardrail** detector first

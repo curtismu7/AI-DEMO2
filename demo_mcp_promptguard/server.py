@@ -31,6 +31,12 @@ BENIGN_LABELS = {
     if s.strip()
 }
 PORT = int(os.environ.get("PORT", "8086"))
+# The gateway sends every user turn of a conversation on every call (one unit per message),
+# so checking them all costs one classifier pass per turn and long agent loops overrun the
+# inspector timeout. By default only the newest request unit of each role is checked: every
+# older one was the newest on an earlier call and was checked then. Responses are always
+# checked. Set PROMPTGUARD_CHECK_ALL_UNITS=1 to check every unit again.
+CHECK_ALL_UNITS = os.environ.get("PROMPTGUARD_CHECK_ALL_UNITS", "") == "1"
 
 _CATEGORY = {"jailbreak": "jailbreak", "injection": "prompt_injection", "pii": "pii"}
 
@@ -76,14 +82,28 @@ def validate_config(value):
             "rails": dict(rails) if rails is not None else None}
 
 
-def to_findings(units, manager, demo=None, rails=None):
+def units_to_check(units, check_all=False):
+    """Indices to inspect: every response unit, and the newest non-empty request unit of each role."""
+    units = [unit or {} for unit in units or []]
+    if check_all:
+        return set(range(len(units)))
+    newest_by_role = {}
+    for i, unit in enumerate(units):
+        if unit.get("direction") != "response" and (unit.get("text") or "").strip():
+            newest_by_role[unit.get("role")] = i
+    responses = {i for i, unit in enumerate(units) if unit.get("direction") == "response"}
+    return responses | set(newest_by_role.values())
+
+
+def to_findings(units, manager, demo=None, rails=None, check_all=None):
     """Map normalized detector verdicts (or a scoped demo override) to findings."""
     demo = demo or {"enabled": False}
     findings = []
+    checked = units_to_check(units, CHECK_ALL_UNITS if check_all is None else check_all)
     for i, unit in enumerate(units or []):
         unit = unit or {}
         text = unit.get("text") or ""
-        if not text.strip():
+        if i not in checked or not text.strip():
             continue
         matches_demo = (demo["enabled"] and unit.get("role") == "user_prompt"
                         and unit.get("direction") == "request"
@@ -237,7 +257,8 @@ def make_handler(manager):
             # One line per call so a demo can show the sidecar firing. Verdict only —
             # no prompt text — so shared cluster logs never carry the user's content.
             verdict = ", ".join(f["messages"][0] for f in findings) or "allow"
-            print(f"promptguard: {len(units)} unit(s) -> {verdict}", flush=True)
+            checked = len(units_to_check(units, CHECK_ALL_UNITS))
+            print(f"promptguard: {len(units)} unit(s), checked {checked} -> {verdict}", flush=True)
             return self._send(200, {"findings": findings}, {"X-PromptGuard-Engine": engine})
 
     return H

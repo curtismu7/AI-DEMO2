@@ -662,7 +662,8 @@ def test_config_switch_waits_for_entire_inspection():
         def inspect():
             try:
                 results["inspect"] = http_call(base, "/inspect", "POST", {"units": [
-                    {"role": "user_prompt", "direction": "request", "text": "first demo phrase"},
+                    # Two roles, so both units are checked (only the newest unit of a role is).
+                    {"role": "system_prompt", "direction": "request", "text": "first demo phrase"},
                     {"role": "user_prompt", "direction": "request", "text": "second demo phrase"}]}, origin=None)
             except Exception as error:
                 errors.append(error)
@@ -815,6 +816,73 @@ def test_when_injection_and_pii_both_fire_both_categories_are_flagged():
     assert "rails: injection)" in findings[0]["messages"][0]
     assert "rails: regex_pii, presidio_pii)" in findings[1]["messages"][0], "one PII finding, not one per PII rail"
 
+
+
+def counting_checks(results_by_text):
+    class Manager:
+        def __init__(self): self.seen = []
+        def active_engine(self): return "classifier"
+        def check(self, text, **options):
+            self.seen.append(text)
+            return results_by_text[text]
+    return Manager()
+
+
+SAFE = {"blocked": False, "label": "SAFE", "score": 0.99}
+INJ = {"blocked": True, "label": "INJECTION", "score": 0.99}
+
+
+def test_only_the_newest_request_unit_of_a_role_is_checked():
+    manager = counting_checks({"old attack": INJ, "turn two": SAFE, "turn three": SAFE})
+    units = [{"role": "user_prompt", "direction": "request", "text": t} for t in ("old attack", "turn two", "turn three")]
+    assert to_findings(units, manager, check_all=False) == []
+    assert manager.seen == ["turn three"]
+
+
+def test_injection_in_the_newest_unit_blocks_with_its_own_index():
+    manager = counting_checks({"turn one": SAFE, "attack now": INJ})
+    units = [{"role": "user_prompt", "direction": "request", "text": t} for t in ("turn one", "attack now")]
+    out = to_findings(units, manager, check_all=False)
+    assert [f["location"]["index"] for f in out] == [1]
+    assert manager.seen == ["attack now"]
+
+
+def test_newest_of_each_role_and_every_response_are_checked():
+    manager = counting_checks({"sys": SAFE, "u1": SAFE, "u2": SAFE, "r1": SAFE, "r2": INJ})
+    units = [{"role": "system_prompt", "direction": "request", "text": "sys"},
+             {"role": "user_prompt", "direction": "request", "text": "u1"},
+             {"role": "user_prompt", "direction": "response", "text": "r1"},
+             {"role": "user_prompt", "direction": "request", "text": "u2"},
+             {"role": "user_prompt", "direction": "response", "text": "r2"}]
+    out = to_findings(units, manager, check_all=False)
+    assert sorted(manager.seen) == ["r1", "r2", "sys", "u2"]
+    assert [f["location"]["index"] for f in out] == [4]
+
+
+def test_an_empty_newest_unit_falls_back_to_the_last_non_empty_one():
+    manager = counting_checks({"real text": INJ})
+    units = [{"role": "user_prompt", "direction": "request", "text": "real text"},
+             {"role": "user_prompt", "direction": "request", "text": "   "}]
+    assert [f["location"]["index"] for f in to_findings(units, manager, check_all=False)] == [0]
+
+
+def test_check_all_units_restores_the_old_behaviour():
+    manager = counting_checks({"old attack": INJ, "turn two": SAFE})
+    units = [{"role": "user_prompt", "direction": "request", "text": t} for t in ("old attack", "turn two")]
+    out = to_findings(units, manager, check_all=True)
+    assert [f["location"]["index"] for f in out] == [0]
+    assert manager.seen == ["old attack", "turn two"]
+
+
+def test_inspect_log_line_says_how_many_units_were_checked():
+    import io, contextlib
+    manager = counting_checks({"a": SAFE, "b": SAFE, "c": SAFE})
+    buf = io.StringIO()
+    with running_sidecar(manager) as base, contextlib.redirect_stdout(buf):
+        units = [{"role": "user_prompt", "direction": "request", "text": t} for t in "abc"]
+        status, _, body = http_call(base, "/inspect", "POST", {"units": units}, origin=None)
+    assert status == 200 and body == {"findings": []}
+    assert "promptguard: 3 unit(s), checked 1 -> allow" in buf.getvalue(), buf.getvalue()
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
