@@ -1,6 +1,6 @@
 # Polaris OpenAI bridge (gateway sidecar) spec
 
-**Status:** draft   **Owner:** curtismu7   **Tier:** 2 (runs on all three SE gateway nodes; carries a provider key)
+**Status:** verified (2026-12-06)   **Owner:** curtismu7   **Tier:** 2 (runs on all three SE gateway nodes; carries a provider key)
 
 ## Goal
 Lab chat agents call models through Privilege in OpenAI format. Polaris (`https://llm-gateway.polaris.pingidentity.com/v1`) speaks only Anthropic Messages. Add a small translator so an agent can call
@@ -76,9 +76,21 @@ Sent with `anthropic-version: 2023-06-01`. No thinking is requested; any thinkin
 - Namespace `ping-devops-cjmuir` is not the owner's: never touched.
 
 ## Open questions for the owner
-1. ~~Is Polaris reachable from the SE cluster?~~ **Answered 2026-12-06:** a keyless GET to `/v1/messages` from the gateway container of new1, pool1 and pool2 returned 405 (54.205.204.51), so it is reachable. new1 and pool1 took about 5.5 s on the DNS lookup (pool2 12 ms), which looks like a resolver search-path or AAAA timeout. Node's built-in fetch keeps an idle connection open only about 4 s, so calls further apart than that may each pay the lookup (review finding, 2026-12-06). Live check 5 times a second call made after more than 5 s idle on new1 and pool1. If it pays 5.5 s again, fix it with a caching keep-alive agent in the bridge or a resolver change (ndots / AAAA) in the pod. (A trailing-dot name was rejected: it would change the Host header Polaris routes on.)
+1. ~~Is Polaris reachable from the SE cluster?~~ **Answered 2026-12-06:** a keyless GET to `/v1/messages` from the gateway container of new1, pool1 and pool2 returned 405 (54.205.204.51), so it is reachable. new1 and pool1 took about 5.5 s on the DNS lookup (pool2 12 ms), which looks like a resolver search-path or AAAA timeout. Node's built-in fetch keeps an idle connection open only about 4 s, so calls further apart than that may each pay the lookup (review finding, 2026-12-06). Live check 5 times a second call made after more than 5 s idle on new1 and pool1. If it pays 5.5 s again, fix it with a caching keep-alive agent in the bridge or a resolver change (ndots / AAAA) in the pod. (A trailing-dot name was rejected: it would change the Host header Polaris routes on.) **Measured 2026-12-06:** the second call after 7 s idle took 0.37 s on all three nodes, so no fix is needed now.
 2. ~~Key name~~ **Decided 2026-12-06:** `lab-polaris-llm-key`.
 3. Which Polaris key does Privilege hold: your personal OpenCode key, or a separate service key? Rate limits and audit at Polaris will show that key's owner.
 
 ## Verification plan
 Tests and image build on the Air (`air-test`). Independent `/code-review` of the diff. `npm run ci:local` gate pasted. CI builds the image. Then, on the owner's go: pin the sha, run `se-gateways.sh upgrade --apply`, create the key, and run live checks 5 and 6.
+
+## Evidence (2026-12-06)
+
+| Criterion | Result |
+| --- | --- |
+| 1-3 | `node --test demo_polaris_bridge/test`: 30 pass (#3762; CI step "Polaris bridge sidecar — own tests") |
+| 4 | Image `ai-demo2-polaris-bridge:sha-26f6f80` built by CI; runs as `node`, read-only root; `/health` 200 `{"ok":true}` in every gateway pod |
+| Deploy | Pinned in `sidecars.values.yaml` (#3764), rolled with `se-gateways.sh upgrade --apply`; every node UP in both `mcpgw-lb` pods |
+| 5 | From inside each node's gateway container (`https://<public host>` resolved to 127.0.0.1:443), `[system, assistant, user]` with `anthropic.Polaris.Model.Smart.Medium`: 200 `pong` on new1 (1.02 s), pool1 (0.48 s), pool2 (0.50 s); second call after 7 s idle 0.37 s on each. Public URL, `stream: true`: 200 `text/event-stream`, `pong`, `[DONE]` |
+| 6 | Same key, model `gpt-4o`: 403 `model "gpt-4o" not allowed for this key` on all three nodes; the bridge logged no line for it |
+
+The gateway listens on 443 (TLS, routed by SNI), not 8623, so an in-pod check needs `--resolve <host>:443:127.0.0.1`.
