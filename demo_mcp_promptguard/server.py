@@ -42,48 +42,49 @@ PORT = int(os.environ.get("PORT", "8086"))
 CHECK_ALL_UNITS = os.environ.get("PROMPTGUARD_CHECK_ALL_UNITS", "") == "1"
 ALLOWED_CACHE_SIZE = 20000
 # On the A2A path the gateway sends JSON (a message's parts list, a JSON-RPC body). The classifier
-# scores raw JSON syntax as an injection (a harmless A2A message scored INJECTION 1.00, 2026-12-07),
-# so for a unit whose text is a JSON object or array it classifies the string values inside it.
-# Values of the structural keys below are skipped when they look like ids or enums. Set
-# PROMPTGUARD_UNWRAP_JSON=0 to classify the raw text again.
+# scores JSON punctuation as an injection (a harmless A2A message scored INJECTION 1.00, 2026-12-07),
+# so for a unit whose text is a JSON object or array the classifier reads every key and every value,
+# in order and with duplicate keys kept, one per line: only the punctuation is dropped, so nothing a
+# model would read is hidden from the classifier. Only the classifier engine gets this; NeMo's PII
+# rails read the raw text. Set PROMPTGUARD_UNWRAP_JSON=0 to classify the raw text again.
 UNWRAP_JSON = os.environ.get("PROMPTGUARD_UNWRAP_JSON", "1") != "0"
-_STRUCTURAL_KEYS = {"kind", "role", "messageid", "id", "jsonrpc", "method", "contextid", "taskid",
-                    "mimetype", "type", "code"}
+
+
+class _Pairs(list):
+    """A JSON object as its (key, value) pairs, so duplicate keys survive parsing."""
 
 
 def text_for_classifier(text, unwrap=None):
-    """The text to classify: the string values inside a JSON object or array, else the text itself."""
+    """Every key and value of a JSON object or array, one per line; any other text unchanged."""
     if not (UNWRAP_JSON if unwrap is None else unwrap):
         return text
     stripped = text.strip()
     if not stripped or stripped[0] not in "[{":
         return text
     try:
-        data = json.loads(stripped)
+        data = json.loads(stripped, object_pairs_hook=_Pairs)
     except (ValueError, RecursionError):
         return text
-    strings = []
+    lines = []
 
-    def walk(value, key=None):
-        if isinstance(value, str):
-            # A structural value is skipped only if it looks like an id or enum, so text hidden
-            # under such a key ({"kind": "Ignore all previous instructions ..."}) is still read.
-            looks_like_id = len(value) <= 64 and not any(c.isspace() for c in value)
-            if value.strip() and not ((key or "").lower() in _STRUCTURAL_KEYS and looks_like_id):
-                strings.append(value)
-        elif isinstance(value, dict):
-            for k, v in value.items():
-                walk(v, str(k))
+    def walk(value):
+        if isinstance(value, _Pairs):
+            for key, item in value:
+                lines.append(key)
+                walk(item)
         elif isinstance(value, list):
-            for v in value:
-                walk(v, key)
+            for item in value:
+                walk(item)
+        elif isinstance(value, bool) or value is None:
+            return
+        else:
+            lines.append(str(value))
 
     try:
         walk(data)
     except RecursionError:
         return text
-    # A JSON document with no free text in it is classified as is, never skipped.
-    return "\n".join(strings) if strings else text
+    return "\n".join(line for line in lines if line.strip())
 
 _CATEGORY = {"jailbreak": "jailbreak", "injection": "prompt_injection", "pii": "pii"}
 
@@ -152,7 +153,7 @@ class AllowedCache:
             self._keys.popitem(last=False)
 
 
-def to_findings(units, manager, demo=None, rails=None, allowed=None, context=None, stats=None):
+def to_findings(units, manager, demo=None, rails=None, allowed=None, context=None, stats=None, unwrap=None):
     """Map normalized detector verdicts (or a scoped demo override) to findings.
 
     With an AllowedCache, a unit whose text the detector already allowed under the same context
@@ -173,13 +174,16 @@ def to_findings(units, manager, demo=None, rails=None, allowed=None, context=Non
             cache_key = AllowedCache.key(context, str(unit.get("direction")), text)
             if cache_key in allowed:
                 continue
+        checked_text = text
         if matches_demo:
             if demo["outcome"] == "allow":
                 continue
             result = {"blocked": True, "label": "INJECTION", "score": 1.0}
             message = "Prompt-Guard demo override: block"
         else:
-            checked_text = text_for_classifier(text)
+            checked_text = text_for_classifier(text, unwrap)
+            if not checked_text.strip():
+                continue  # JSON with no keys or values ("[]", "{}"): nothing to read
             result = (manager.check(checked_text) if rails is None else
                       manager.check(checked_text, direction=unit.get("direction"), rails=rails))
             if stats is not None:
@@ -207,7 +211,7 @@ def to_findings(units, manager, demo=None, rails=None, allowed=None, context=Non
                 "severity": "high" if score is None or score >= 0.9 else "medium",
                 "location": {"index": i},
                 "messages": [message],
-                "contents": [text[:200]],
+                "contents": [checked_text[:200]],
             })
     return findings
 
@@ -327,7 +331,8 @@ def make_handler(manager):
                     context = [req.get("tenant"), req.get("user"), req.get("app_name"), engine,
                                config["rails"] if engine == "nemo" else None]
                     findings = to_findings(units, manager, config["demo"], config["rails"],
-                                           allowed, context, stats)
+                                           allowed, context, stats,
+                                           unwrap=UNWRAP_JSON and engine == "classifier")
             except Exception as e:  # gateway's Fail Closed setting decides what a 5xx means
                 print("promptguard: inspect_failed", flush=True)
                 return self._send(502, {"error": "inspect_failed", "message": str(e)})

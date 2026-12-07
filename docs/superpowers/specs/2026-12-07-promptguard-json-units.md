@@ -16,23 +16,41 @@ refused the day that changes. Classify the words, not the JSON.
   allow; as the parts list `[{"kind":"text","text":"..."}]` -> INJECTION 1.00. The exact unit text the gateway
   sends is not logged (by design), so the parts-list shape is inferred from these scores, not seen.
 
+## Design
+For a unit whose text is a JSON object or array, the classifier reads every key and every scalar value, in
+document order with duplicate keys kept (`object_pairs_hook`), one per line; booleans and null are dropped.
+Nothing is skipped by key name. Only the classifier engine flattens; NeMo PII rails get the raw text. A first
+version that classified only string values and skipped structural keys was rejected in review: an injection
+in a key name, a short "id" value or a duplicate key reached the model unclassified, and PII rails lost
+numbers.
+
+Measured on pool1's live classifier (2026-12-07), raw vs flattened:
+| Case | Raw | Flattened |
+|---|---|---|
+| parts list (benign) | INJECTION 1.00 | allow |
+| JSON-RPC message/send (benign) | allow | allow |
+| JSON-RPC 401 reply (benign) | INJECTION 0.99 | allow |
+| tasks/get, data part, agent reply (benign) | allow | allow |
+| injection in key name / camelCase id / duplicate key / text part | 1.00 | 1.00 |
+
 ## Acceptance criteria (tests in `demo_mcp_promptguard/test_server.py`)
-1. A parts list is classified as its text.
-2. A JSON-RPC body yields its free text in order; ids and enums are skipped.
-3. Text hidden under a structural key (long or with spaces) is still classified.
-4. Plain text, invalid JSON and JSON without strings are classified unchanged.
-5. JSON nested too deeply falls back to the raw text (no 502).
-6. `PROMPTGUARD_UNWRAP_JSON=0` restores raw classification.
-7. The detector receives the unwrapped text; the finding keeps the unit index and quotes the raw text.
+1. JSON is classified as its keys and values, one per line, in order.
+2. Nothing is hidden: an injection in a key name, a short id value or a duplicate key, and a card number,
+   all appear in the classified text.
+3. Plain text and invalid JSON are classified unchanged; empty JSON is skipped (no detector call).
+4. JSON nested too deeply falls back to the raw text (no 502).
+5. `PROMPTGUARD_UNWRAP_JSON=0` restores raw classification.
+6. The detector and the finding's `contents` see the flattened text; the finding keeps the unit index.
+7. The handler flattens only for the classifier engine; NeMo gets the raw text.
 8. Live after rollout: the same chain call logs `allow` for the benign message, and an injection inside an
    A2A message is still flagged.
 
 ## Unhappy paths
 - An injection split across several JSON strings: they are joined one per line, so the classifier reads
   them together (head and tail windows apply as for any long text).
-- An injection placed in a JSON key name: not read. Accepted; keys are not user text in A2A.
+- A JSON prompt on the LLM path: flattened the same way; the table shows attacks are still flagged.
 - Large JSON: parsed once per new unit; size is bounded by the gateway request.
-- The allowed-text cache keys on the raw unit text, so unwrapping does not change cache behaviour.
+- The allowed-text cache keys on the raw unit text, so flattening does not change cache behaviour.
 
 ## Out of scope
 The gateway ignoring sidecar verdicts on A2A (a Privilege behaviour); the A2A demo's own 403/402/401 issues.
