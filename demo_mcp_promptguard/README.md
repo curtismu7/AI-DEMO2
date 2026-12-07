@@ -35,6 +35,19 @@ category's block threshold makes the gateway block:
 | `PROMPTGUARD_THRESHOLD` | `0.9` | non-benign score at/above this = finding |
 | `PROMPTGUARD_BENIGN_LABELS` | `benign,label_0,safe` | labels that never fire |
 | `PORT` | `8086` | 8080–8085 are taken by other sidecars |
+| `PROMPTGUARD_CHECK_ALL_UNITS` | unset | `1` classifies every unit on every call (no allowed-text cache) |
+
+**Allowed-text cache.** The gateway sends every user turn of a conversation on every LLM call,
+one unit per message (measured 2026-12-07: a user/assistant/user call arrived as 2 request units,
+and the reply as 1 response unit). Classifying them all cost one pass per turn, so a long agent
+loop overran the inspector timeout and went through uninspected. The sidecar now remembers the
+texts it has classified as allowed (a SHA-256 of tenant, user, app, engine, NeMo rails,
+direction and text; never the text; 20,000 entries, least recently used dropped first) and skips only those. Anything new,
+invented, flagged, or whose check failed or never finished is classified, so a turn that slipped
+through on a timeout is caught on the next call. The demo trigger phrase is matched before the
+cache. The cache is per pod: a conversation that moves between gateway nodes is classified
+again on each node the first time. The log line says how many units arrived and how many were
+classified: `promptguard: 3 unit(s), classified 1 -> allow`.
 
 Labels differ by model — ProtectAI deberta emits SAFE/INJECTION, Meta Prompt-Guard-1
 BENIGN/INJECTION/JAILBREAK, Prompt-Guard-2 BENIGN/MALICIOUS — so the benign set and

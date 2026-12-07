@@ -11,6 +11,8 @@ from the gateway binary + a live capture — see privilege/AGENTLESS-CONFIGURATI
 This adapts the selected local detector to Privilege findings. An optional
 demo override can force the verdict for matching request-direction user prompts.
 """
+import collections
+import hashlib
 import json
 import os
 import http.server
@@ -31,6 +33,14 @@ BENIGN_LABELS = {
     if s.strip()
 }
 PORT = int(os.environ.get("PORT", "8086"))
+# The gateway sends every user turn of a conversation on every LLM call (one unit per message),
+# so classifying them all costs one pass per turn and long agent loops overran the inspector
+# timeout. The sidecar remembers texts it has already classified as allowed (a hash, never the
+# text), per tenant, user and app, and skips only those: anything new, invented, flagged or not
+# yet finished is classified.
+# Set PROMPTGUARD_CHECK_ALL_UNITS=1 to classify every unit on every call.
+CHECK_ALL_UNITS = os.environ.get("PROMPTGUARD_CHECK_ALL_UNITS", "") == "1"
+ALLOWED_CACHE_SIZE = 20000
 
 _CATEGORY = {"jailbreak": "jailbreak", "injection": "prompt_injection", "pii": "pii"}
 
@@ -76,8 +86,35 @@ def validate_config(value):
             "rails": dict(rails) if rails is not None else None}
 
 
-def to_findings(units, manager, demo=None, rails=None):
-    """Map normalized detector verdicts (or a scoped demo override) to findings."""
+class AllowedCache:
+    """Bounded LRU of SHA-256 keys for (verdict context, direction, text) the detector allowed."""
+
+    def __init__(self, size=ALLOWED_CACHE_SIZE):
+        self.size, self._keys = size, collections.OrderedDict()
+
+    @staticmethod
+    def key(context, direction, text):
+        return hashlib.sha256(json.dumps([context, direction, text], sort_keys=True).encode("utf-8", "surrogatepass")).hexdigest()
+
+    def __contains__(self, key):
+        if key in self._keys:
+            self._keys.move_to_end(key)
+            return True
+        return False
+
+    def add(self, key):
+        self._keys[key] = True
+        self._keys.move_to_end(key)
+        while len(self._keys) > self.size:
+            self._keys.popitem(last=False)
+
+
+def to_findings(units, manager, demo=None, rails=None, allowed=None, context=None, stats=None):
+    """Map normalized detector verdicts (or a scoped demo override) to findings.
+
+    With an AllowedCache, a unit whose text the detector already allowed under the same context
+    (engine and rails) is skipped; every other unit is classified and, if allowed, remembered.
+    """
     demo = demo or {"enabled": False}
     findings = []
     for i, unit in enumerate(units or []):
@@ -88,6 +125,11 @@ def to_findings(units, manager, demo=None, rails=None):
         matches_demo = (demo["enabled"] and unit.get("role") == "user_prompt"
                         and unit.get("direction") == "request"
                         and demo["triggerPhrase"].strip().lower() in text.lower())
+        cache_key = None
+        if allowed is not None and not matches_demo:
+            cache_key = AllowedCache.key(context, str(unit.get("direction")), text)
+            if cache_key in allowed:
+                continue
         if matches_demo:
             if demo["outcome"] == "allow":
                 continue
@@ -96,6 +138,10 @@ def to_findings(units, manager, demo=None, rails=None):
         else:
             result = (manager.check(text) if rails is None else
                       manager.check(text, direction=unit.get("direction"), rails=rails))
+            if stats is not None:
+                stats["classified"] = stats.get("classified", 0) + 1
+            if cache_key is not None and not result["blocked"]:
+                allowed.add(cache_key)
             label, score = result["label"], result["score"]
             message = f"Prompt-Guard flagged {label}"
             if score is not None:
@@ -128,6 +174,7 @@ def make_handler(manager):
     # Serialize entire inspections with engine/config changes, so every unit of
     # an inspection sees one active engine and one complete demo rule.
     lock = threading.RLock()
+    allowed = None if CHECK_ALL_UNITS else AllowedCache()
 
     def snapshot():
         return {"config": {"engine": manager.active_engine(), "demo": dict(config["demo"]),
@@ -228,16 +275,23 @@ def make_handler(manager):
                 n = int(self.headers.get("content-length") or 0)
                 req = json.loads(self.rfile.read(n) or b"{}")
                 units = req.get("units") or []
+                stats = {}
                 with lock:
-                    findings = to_findings(units, manager, config["demo"], config["rails"])
                     engine = manager.active_engine()
+                    # Scoped to the caller, so a cache hit's faster reply says nothing about other
+                    # tenants' or users' texts. The classifier ignores rails; only NeMo's verdict uses them.
+                    context = [req.get("tenant"), req.get("user"), req.get("app_name"), engine,
+                               config["rails"] if engine == "nemo" else None]
+                    findings = to_findings(units, manager, config["demo"], config["rails"],
+                                           allowed, context, stats)
             except Exception as e:  # gateway's Fail Closed setting decides what a 5xx means
                 print("promptguard: inspect_failed", flush=True)
                 return self._send(502, {"error": "inspect_failed", "message": str(e)})
             # One line per call so a demo can show the sidecar firing. Verdict only —
             # no prompt text — so shared cluster logs never carry the user's content.
             verdict = ", ".join(f["messages"][0] for f in findings) or "allow"
-            print(f"promptguard: {len(units)} unit(s) -> {verdict}", flush=True)
+            print(f"promptguard: {len(units)} unit(s), classified {stats.get('classified', 0)} -> {verdict}",
+                  flush=True)
             return self._send(200, {"findings": findings}, {"X-PromptGuard-Engine": engine})
 
     return H

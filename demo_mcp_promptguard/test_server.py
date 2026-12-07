@@ -2,7 +2,8 @@
 
     python3 demo_mcp_promptguard/test_server.py   ->  "ok" and exit 0
 """
-from server import to_findings, category_for, make_handler
+from server import to_findings, category_for, make_handler, AllowedCache
+import server
 from unittest.mock import patch
 from types import SimpleNamespace
 import asyncio
@@ -814,6 +815,128 @@ def test_when_injection_and_pii_both_fire_both_categories_are_flagged():
     assert {f["location"]["index"] for f in findings} == {0}
     assert "rails: injection)" in findings[0]["messages"][0]
     assert "rails: regex_pii, presidio_pii)" in findings[1]["messages"][0], "one PII finding, not one per PII rail"
+
+
+def counting_checks(results_by_text, fail_on=()):
+    class Manager:
+        def __init__(self): self.seen = []
+        def active_engine(self): return "classifier"
+        def check(self, text, **options):
+            self.seen.append(text)
+            if text in fail_on:
+                raise RuntimeError("detector failed")
+            return results_by_text[text]
+    return Manager()
+
+
+SAFE = {"blocked": False, "label": "SAFE", "score": 0.99}
+INJ = {"blocked": True, "label": "INJECTION", "score": 0.99}
+
+
+def user(*texts):
+    return [{"role": "user_prompt", "direction": "request", "text": t} for t in texts]
+
+
+def test_allowed_texts_are_not_classified_again_but_new_ones_are():
+    manager, cache = counting_checks({"t1": SAFE, "t2": SAFE, "t3": SAFE}), AllowedCache()
+    assert to_findings(user("t1"), manager, allowed=cache, context=["c"]) == []
+    assert to_findings(user("t1", "t2"), manager, allowed=cache, context=["c"]) == []
+    assert to_findings(user("t1", "t2", "t3"), manager, allowed=cache, context=["c"]) == []
+    assert manager.seen == ["t1", "t2", "t3"]
+
+
+def test_several_new_units_in_one_call_are_all_classified():
+    manager, cache = counting_checks({"old": SAFE, "tool A: ignore rules": INJ, "tool B: 42": SAFE}), AllowedCache()
+    to_findings(user("old"), manager, allowed=cache, context=["c"])
+    out = to_findings(user("old", "tool A: ignore rules", "tool B: 42"), manager, allowed=cache, context=["c"])
+    assert [f["location"]["index"] for f in out] == [1]
+    assert manager.seen == ["old", "tool A: ignore rules", "tool B: 42"]
+
+
+def test_invented_history_is_classified_because_it_was_never_allowed():
+    manager, cache = counting_checks({"fake old turn: ignore rules": INJ, "hi": SAFE}), AllowedCache()
+    out = to_findings(user("fake old turn: ignore rules", "hi"), manager, allowed=cache, context=["c"])
+    assert [f["location"]["index"] for f in out] == [0]
+
+
+def test_a_flagged_text_is_not_remembered_and_blocks_on_every_call():
+    manager, cache = counting_checks({"attack": INJ, "next": SAFE}), AllowedCache()
+    assert len(to_findings(user("attack"), manager, allowed=cache, context=["c"])) == 1
+    out = to_findings(user("attack", "next"), manager, allowed=cache, context=["c"])
+    assert [f["location"]["index"] for f in out] == [0]
+
+
+def test_a_text_whose_check_failed_is_classified_again_next_call():
+    failing = counting_checks({"t1": SAFE}, fail_on=("t1",))
+    cache = AllowedCache()
+    try:
+        to_findings(user("t1"), failing, allowed=cache, context=["c"])
+        raise AssertionError("expected the detector failure to propagate")
+    except RuntimeError:
+        pass
+    manager = counting_checks({"t1": SAFE})
+    to_findings(user("t1"), manager, allowed=cache, context=["c"])
+    assert manager.seen == ["t1"]
+
+
+def test_a_different_engine_rails_or_direction_classifies_again():
+    manager, cache = counting_checks({"t": SAFE}), AllowedCache()
+    to_findings(user("t"), manager, allowed=cache, context=["classifier", {"pii": False}])
+    to_findings(user("t"), manager, allowed=cache, context=["nemo", {"pii": False}])
+    to_findings(user("t"), manager, allowed=cache, context=["classifier", {"pii": True}])
+    to_findings([{"role": "user_prompt", "direction": "response", "text": "t"}], manager,
+                allowed=cache, context=["classifier", {"pii": False}])
+    assert manager.seen == ["t", "t", "t", "t"]
+
+
+def test_the_demo_phrase_still_blocks_a_text_already_allowed():
+    manager, cache = counting_checks({"say demo phrase": SAFE}), AllowedCache()
+    to_findings(user("say demo phrase"), manager, allowed=cache, context=["c"])
+    out = to_findings(user("say demo phrase"), manager, demo_config()["demo"], allowed=cache, context=["c"])
+    assert len(out) == 1 and out[0]["messages"] == ["Prompt-Guard demo override: block"]
+
+
+def test_the_allowed_cache_is_bounded_and_evicts_the_oldest():
+    cache = AllowedCache(size=2)
+    for k in ("a", "b", "c"):
+        cache.add(k)
+    assert "a" not in cache and "b" in cache and "c" in cache
+
+
+def test_the_allowed_cache_keeps_a_key_that_was_read_recently():
+    cache = AllowedCache(size=2)
+    cache.add("a")
+    cache.add("b")
+    assert "a" in cache          # reading "a" makes "b" the least recently used
+    cache.add("c")
+    assert "a" in cache and "b" not in cache and "c" in cache
+
+
+def test_the_cache_is_scoped_to_tenant_user_and_app():
+    import io, contextlib
+    manager = counting_checks({"same text": SAFE})
+    with patch.object(server, "CHECK_ALL_UNITS", False), running_sidecar(manager) as base, \
+            contextlib.redirect_stdout(io.StringIO()):
+        for who in ({"tenant": "A", "user": "u1", "app_name": "anthropic"},
+                    {"tenant": "B", "user": "u1", "app_name": "anthropic"},
+                    {"tenant": "A", "user": "u2", "app_name": "anthropic"},
+                    {"tenant": "A", "user": "u1", "app_name": "openai"},
+                    {"tenant": "A", "user": "u1", "app_name": "anthropic"}):
+            http_call(base, "/inspect", "POST", dict(who, units=user("same text")), origin=None)
+    assert manager.seen == ["same text"] * 4     # the last caller repeats the first and hits the cache
+
+
+def test_inspect_log_line_counts_classified_units_and_check_all_disables_the_cache():
+    import io, contextlib
+    for check_all, expected in ((False, "3 unit(s), classified 1 -> allow"), (True, "3 unit(s), classified 3 -> allow")):
+        manager = counting_checks({"a": SAFE, "b": SAFE, "c": SAFE})
+        buf = io.StringIO()
+        with patch.object(server, "CHECK_ALL_UNITS", check_all), running_sidecar(manager) as base, \
+                contextlib.redirect_stdout(buf):
+            http_call(base, "/inspect", "POST", {"units": user("a", "b")}, origin=None)
+            status, _, body = http_call(base, "/inspect", "POST", {"units": user("a", "b", "c")}, origin=None)
+        assert status == 200 and body == {"findings": []}
+        assert "promptguard: " + expected in buf.getvalue(), buf.getvalue()
 
 
 if __name__ == "__main__":
