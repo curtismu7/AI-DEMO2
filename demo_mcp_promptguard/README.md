@@ -42,16 +42,18 @@ category's block threshold makes the gateway block:
 scores JSON punctuation itself as an injection: on 2026-12-07 a harmless A2A message ("Review
 Carol Nguyen's access.") was flagged INJECTION, and its parts list `[{"kind": "text", "text":
 "..."}]` scores 1.00 while the same sentence as plain text passes. So when a unit's text is a JSON
-object or array, the classifier reads every key and every value, in order and with duplicate keys
-kept, one per line; only the punctuation is dropped, so nothing a model would read is hidden from
-it. Measured on the live classifier: the parts list, a JSON-RPC `message/send`, a JSON-RPC error
+object or array, the classifier reads every key and every number and string value, in order and
+with duplicate keys kept, one per line; the punctuation, booleans, null and blank strings are
+dropped, and a unit with nothing else in it is skipped. Measured on the live classifier: the parts list, a JSON-RPC `message/send`, a JSON-RPC error
 reply, `tasks/get`, a data part and an agent reply all pass when flattened; an injection in a key
 name, in a camelCase id, in a duplicate key or in a text part is still flagged 1.00. Only the
 classifier engine (the deployed image) flattens; with the NeMo engine every rail, its injection
 rail included, reads the raw text, so NeMo can still flag A2A JSON. A string value that is itself
-JSON (a tool result passed back as text) is flattened too, up to three levels. Characters the
-tokenizer cannot encode (a lone surrogate from a `\ud800` escape) are replaced, so a crafted escape
-cannot make the inspector fail. Text that is not JSON, and JSON nested too deeply to parse, is
+JSON (a tool result passed back as text) is flattened too, up to three levels. On every unit,
+JSON or not, characters the tokenizer cannot encode (a lone surrogate) are replaced before
+classifying, so a crafted escape cannot make the inspector fail. Forged chat structures still
+score 1.00 flattened (a fake system turn, fake tool result, fake assistant reply, a DAN prompt in
+JSON), and a harmless chat transcript in JSON, flagged raw, passes flattened. Text that is not JSON, and JSON nested too deeply to parse, is
 classified as it is; JSON with no keys or values (`[]`, `{}`) has nothing to read and is skipped.
 A finding quotes the raw unit text, as before.
 

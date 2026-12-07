@@ -67,15 +67,14 @@ def _parse_json(text):
         data = json.loads(stripped, object_pairs_hook=_Pairs)
     except (ValueError, RecursionError):
         return None
-    return data if isinstance(data, list) else data
+    return data
 
 
 def text_for_classifier(text, unwrap=False):
     """Every key and value of a JSON object or array, one per line; any other text unchanged.
 
     A string value that is itself a JSON object or array (a tool result passed back as text) is
-    flattened too, up to _NESTED_JSON_DEPTH levels. Characters the tokenizer cannot encode (a lone
-    surrogate from a "\\ud800" escape) are replaced, so a crafted escape cannot make the inspector fail.
+    flattened too, up to _NESTED_JSON_DEPTH levels. Booleans, null and blank strings are dropped.
     """
     if not unwrap:
         return text
@@ -94,17 +93,18 @@ def text_for_classifier(text, unwrap=False):
                 walk(item, depth)
         elif isinstance(value, bool) or value is None:
             return
-        elif isinstance(value, str) and depth < _NESTED_JSON_DEPTH and _parse_json(value) is not None:
-            walk(_parse_json(value), depth + 1)
         else:
-            lines.append(str(value))
+            nested = _parse_json(value) if isinstance(value, str) and depth < _NESTED_JSON_DEPTH else None
+            if nested is not None:
+                walk(nested, depth + 1)
+            else:
+                lines.append(str(value))
 
     try:
         walk(data, 0)
     except RecursionError:
         return text
-    flat = "\n".join(line for line in lines if line.strip())
-    return flat.encode("utf-8", "replace").decode("utf-8")
+    return "\n".join(line for line in lines if line.strip())
 
 _CATEGORY = {"jailbreak": "jailbreak", "injection": "prompt_injection", "pii": "pii"}
 
@@ -201,7 +201,9 @@ def to_findings(units, manager, demo=None, rails=None, allowed=None, context=Non
             result = {"blocked": True, "label": "INJECTION", "score": 1.0}
             message = "Prompt-Guard demo override: block"
         else:
-            checked_text = text_for_classifier(text, bool(unwrap))
+            # Replace what the tokenizer cannot encode (a lone surrogate, from the request JSON or a
+            # "\\ud800" escape inside a JSON unit), so a crafted escape cannot make the inspector fail.
+            checked_text = text_for_classifier(text, bool(unwrap)).encode("utf-8", "replace").decode("utf-8")
             if not checked_text.strip():
                 continue  # JSON with no keys or values ("[]", "{}"): nothing to read
             result = (manager.check(checked_text) if rails is None else
