@@ -25,9 +25,9 @@
 #   mortgage  demo_api_resource_server → ai-demo2-api-resource-server → api-resource-server
 #   llm       demo_llm_proxy      → ai-demo-llm-proxy          → llm-proxy
 #   promptguard demo_mcp_promptguard → ai-demo2-promptguard (CI builds it; gateway sidecar, pinned by sha).
-#     Not ai-demo2-mcp-promptguard: that older package was pushed by hand, has no
-#     repo link, and CI gets 403 pushing to it. The gateways still pull it until
-#     the pin moves; do not delete it before then.
+#     Not ai-demo2-mcp-promptguard: that older package was pushed by hand, had no
+#     repo link, and CI got 403 pushing to it. It was deleted on 2026-12-07 once no
+#     gateway pulled it.
 #   polaris   demo_polaris_bridge → ai-demo2-polaris-bridge (CI builds it; gateway sidecar, pinned by sha)
 
 set -euo pipefail
