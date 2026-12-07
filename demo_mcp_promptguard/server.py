@@ -51,7 +51,7 @@ ALLOWED_CACHE_SIZE = 20000
 # NeMo can still flag A2A JSON. Set PROMPTGUARD_UNWRAP_JSON=0 to classify the raw text again.
 UNWRAP_JSON = os.environ.get("PROMPTGUARD_UNWRAP_JSON", "1").strip().lower() not in ("0", "false", "off", "no")
 _SURROGATES = re.compile("[\ud800-\udfff]")
-_JSON_PUNCTUATION = re.compile(r'[\[\]{}",:]+')
+_JSON_PUNCTUATION = re.compile(r'[\[\]{}",:\\]+')
 
 
 class _Pairs(list):

@@ -50,7 +50,7 @@ name, in a camelCase id, in a duplicate key or in a text part is still flagged 1
 classifier engine (the deployed image) flattens; with the NeMo engine every rail, its injection
 rail included, reads the raw text, so NeMo can still flag A2A JSON. A string value that is itself
 JSON (a tool result passed back as text) is flattened too, up to three levels; deeper than that,
-only its punctuation is dropped. On every unit, JSON or not, lone surrogates (which the tokenizer
+its punctuation and backslashes are dropped and its words kept. On every unit, JSON or not, lone surrogates (which the tokenizer
 cannot encode) are stripped before classifying, so a crafted escape cannot make the inspector fail
 and a word split by them joins back up. An injection split word by word across JSON values
 (an array of words, words as keys, words interleaved with numbers) still scores 1.00. Forged chat structures still

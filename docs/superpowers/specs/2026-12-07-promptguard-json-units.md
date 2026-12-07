@@ -44,7 +44,7 @@ Measured on pool1's live classifier (2026-12-07), raw vs flattened:
 4. JSON nested too deeply falls back to the raw text (no 502).
 5. `PROMPTGUARD_UNWRAP_JSON=0` restores raw classification.
 6. The detector sees the flattened text; the finding keeps the unit index and quotes the raw unit text.
-7. The handler flattens only for the classifier engine; NeMo gets the raw text. `to_findings` does not
+7. The handler flattens only for the classifier engine; NeMo gets the raw text minus lone surrogates. `to_findings` does not
    flatten unless asked.
 7a. A lone surrogate (in plain text or a JSON escape, flattened or not) never reaches the detector (no 502);
     a word split by surrogates joins back up.
