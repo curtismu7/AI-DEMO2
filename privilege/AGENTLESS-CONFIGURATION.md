@@ -19,10 +19,19 @@ Its default model is the public `protectai/deberta-v3-base-prompt-injection-v2`
 
 **Config in the console panel:** enable the **External Guardrail** detector first
 (the ML Sidecar fields stay disabled until it is on). Then ML Sidecar URL
-`http://localhost:8086/inspect`, Timeout `1000`, Auth Header blank (the sidecar
+`http://localhost:8086/inspect`, Timeout `5000`, Auth Header blank (the sidecar
 checks none), and **Block Agreement `off`** if you want the sidecar to block on
-its own (see the merge rule below). **Leave Sidecar Fail Closed OFF** until a
-block from the sidecar is proven — with it ON, any sidecar 5xx blocks every call.
+its own (see the merge rule below). **Sidecar Fail Closed:** turn it on only once
+a block from the sidecar is proven on that key. With it on, a sidecar 5xx or a
+timeout refuses the call (HTTP 400) instead of letting it through uninspected.
+State on tenant `5bfb4e12` (2026-12-07): all 11 keys with the External Guardrail
+on (`pgc-agent-llm`, `anthropic`, `openai`, `groq`, `local`, `ollama`, `llama.cpp`,
+`LM-Stuidio`, `langchain-caller`, `lab-a2a-main-key`, `meta.llama3-2-3b-instruct`)
+use Timeout `5000` with Fail Closed **on**. Measured live on `pgc-agent-llm`: a new
+3-message conversation passed in 3.0 s, an injection was refused with
+`prompt_injection`, and a 9-turn call passed in 4.7 s because the gateway sent
+only 4 request units (one sample). Timeout `1000` is too short: most real
+conversations then overrun it.
 
 **Request** — `POST <url>`, `application/json`:
 

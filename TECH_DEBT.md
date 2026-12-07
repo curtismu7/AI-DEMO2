@@ -18,7 +18,7 @@ An entry that has since been paid off keeps its original text and gains a
 deleted on resolution — the wrong guess is often the more useful half of the
 record.
 
-### [ ] 2026-12-06 — Prompt-guard inspector: NeMo truncation, queued inspections, a timeout too short for conversations
+### [ ] 2026-12-06 — Prompt-guard inspector: NeMo truncation, queued inspections (timeout + Fail Closed done 2026-12-07)
 
 **What's wrong.** Found while fixing the classifier's truncation (branch `fix/promptguard-truncation-windows`;
 spec `docs/superpowers/specs/2026-12-06-promptguard-head-tail-windows.md`).
@@ -29,17 +29,18 @@ spec `docs/superpowers/specs/2026-12-06-promptguard-head-tail-windows.md`).
    1.9 s and an 8-text conversation about 5.3 s on 2 CPUs, so those calls still passed uninspected. 2026-12-07:
    the keys allow 5000 ms (owner), and the sidecar skips texts it already allowed
    (spec `docs/superpowers/specs/2026-12-07-promptguard-newest-unit.md`), so a call costs about one pass per
-   new text, not per turn. Fail Closed is still off.
+   new text, not per turn. Fail Closed was turned on for all 11 keys the same day (owner), after live checks on
+   `pgc-agent-llm`, so item 3 is done.
 4. The middle of a text over 510 tokens is not read (owner decision); padding an injection hides it.
 
-**Why it wasn't fixed now.** The NeMo engine is opt-in and not in the deployed image; the key timeout and Fail
-Closed are an owner decision to take after the fixed image is measured live; the lock keeps engine switches
-consistent with inspections and needs its own design.
+**Why it wasn't fixed now.** The NeMo engine is opt-in and not in the deployed image; the lock keeps engine
+switches consistent with inspections and needs its own design. (Item 3, the key timeout and Fail Closed, was
+done 2026-12-07.)
 
 **What the real fix looks like.** Pass truncation per call in the NeMo `hf_classifier` parameters (or apply the
 classifier's windows before NeMo); a read/write lock or a worker pool with a bounded queue; a faster model
-(ONNX, or a smaller classifier) so a timeout that blocks is affordable; then raise TimeoutMS and turn on Fail
-Closed key by key.
+(ONNX, or a smaller classifier) so more headroom is left under the 5000 ms timeout now that it blocks (Fail
+Closed on): a sidecar 5xx or a slow inspection refuses those keys' calls.
 
 ### [ ] 2026-11-04 — Node-only tools 503 through the Node gateway: BANKING_RESOURCE_SERVER_BASE_URL unset
 
