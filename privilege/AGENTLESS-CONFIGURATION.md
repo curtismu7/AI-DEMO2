@@ -65,6 +65,13 @@ with the three roles. An injection in the user prompt was still refused
 classifier also flags short role-setting system prompts
 (`You are an access-review assistant.` scored 1.00); the owner kept `system_prompt` in
 the list, so reword such a prompt rather than dropping the role.
+One exception, also the owner's (2026-12-07 16:23Z): `lab-a2a-llm-guarded-key` uses
+`["user_prompt","tool_result"]`. The sidecar scored the A2A demo's own concierge system prompt
+0.95 on that key, so it refused every request, the benign `Review Carol Nguyen's access.`
+included (3 of 3), and the demo's "blocked" proved nothing. After the change, measured on that
+key: the benign question with the concierge prompt passed; the injection payload was refused as
+`external_guardrail` with and without the system prompt. The lab's system prompt is fixed on
+its server, so dropping the role there loses little. The other keys keep `system_prompt`.
 After the change on all 11 keys, the live check on 2026-12-07 14:10Z passed. The A2A demo's
 main-to-worker hop, chat with model (4 of 4 runs) and the chain hop through `langchain-caller` to
 `hostile-a2a` all went through. Injections stayed blocked on the A2A hop, the chain and
