@@ -63,6 +63,10 @@ describe('privilege/NAMING-CONVENTION.md is a live standard', () => {
     expect(hasFamily(name)).toBe(true);
   });
 
+  it.each([['lab-banking-purpose-key'], ['lab-banking-purpose-key-grant']])('%s (made by AI-DEMO-Standalone step21, not a rename) fits a tag-map family', (name) => {
+    expect(hasFamily(name)).toBe(true);
+  });
+
   it('documents every tag-map family the script defines, and only those', () => {
     const documented = new Set([...DOC.matchAll(/`(tag-map-[a-z0-9-]+)`/g)].map((m) => m[1]));
     expect(familyNames.filter((n) => !documented.has(n))).toEqual([]);

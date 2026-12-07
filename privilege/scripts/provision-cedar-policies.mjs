@@ -256,6 +256,11 @@ async function runApply(plan, args) {
   if (clash) {
     throw new Refusal(`one gate kind per tool: ${clash.p.ObjectMeta.Name} already puts a ${clash.g.shape} gate on ${plan.tool}, so a ${plan.shape} gate on it too would make a refusal ambiguous. Nothing was changed. Use another tool for the ${plan.shape} gate (default ${DEFAULT_TOOL[plan.shape]}).`, 2);
   }
+  // A purpose gate (<door>-purpose, NAMING-CONVENTION.md section 1) covers every tool on its door, so no per-tool gate may join it.
+  const purposeGate = all.find((p) => p.ObjectMeta?.Name === `${plan.door}-purpose`);
+  if (purposeGate) {
+    throw new Refusal(`one gate kind per tool: ${purposeGate.ObjectMeta.Name} already gates every tool on ${plan.door} (purpose), so a ${plan.shape} gate on ${plan.tool} would make a refusal ambiguous. Nothing was changed. Use another door.`, 2);
+  }
 
   const lowers = existing && (RANK[existing.State || 'Candidate'] ?? 0) > (RANK[plan.state] ?? 0);
   if (lowers && !args['confirm-downgrade']) {

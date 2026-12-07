@@ -444,6 +444,7 @@ describe('D9: one gate kind per tool per door (exit 2 when the other kind alread
     ['block on the tool an act.sub gate owns', ['--shape', 'block', '--tool', 'list'], 'lab-pftoken-full-actsub-list'],
     ['actsub on the tool a scope gate owns', ['--shape', 'actsub', '--tool', 'search', '--agent', 'a1'], 'lab-pftoken-full-scope-search'],
     ['scope on the tool a block gate owns', ['--shape', 'scope', '--tool', 'health', '--scope', 'a:b'], 'lab-pftoken-full-block-health'],
+    ['any per-tool gate on a door that has a purpose gate', ['--shape', 'block'], 'lab-pftoken-full-purpose'],
   ])('refuses %s', (_l, args, existing) => {
     const r = run([...args, '--apply', ...FAST], { FAKE_EXISTING: JSON.stringify(mk(existing)) });
     expect(r.code).toBe(2);
