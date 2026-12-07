@@ -41,6 +41,49 @@ PORT = int(os.environ.get("PORT", "8086"))
 # Set PROMPTGUARD_CHECK_ALL_UNITS=1 to classify every unit on every call.
 CHECK_ALL_UNITS = os.environ.get("PROMPTGUARD_CHECK_ALL_UNITS", "") == "1"
 ALLOWED_CACHE_SIZE = 20000
+# On the A2A path the gateway sends JSON (a message's parts list, a JSON-RPC body). The classifier
+# scores raw JSON syntax as an injection (a harmless A2A message scored INJECTION 1.00, 2026-12-07),
+# so for a unit whose text is a JSON object or array it classifies the string values inside it.
+# Values of the structural keys below are skipped when they look like ids or enums. Set
+# PROMPTGUARD_UNWRAP_JSON=0 to classify the raw text again.
+UNWRAP_JSON = os.environ.get("PROMPTGUARD_UNWRAP_JSON", "1") != "0"
+_STRUCTURAL_KEYS = {"kind", "role", "messageid", "id", "jsonrpc", "method", "contextid", "taskid",
+                    "mimetype", "type", "code"}
+
+
+def text_for_classifier(text, unwrap=None):
+    """The text to classify: the string values inside a JSON object or array, else the text itself."""
+    if not (UNWRAP_JSON if unwrap is None else unwrap):
+        return text
+    stripped = text.strip()
+    if not stripped or stripped[0] not in "[{":
+        return text
+    try:
+        data = json.loads(stripped)
+    except (ValueError, RecursionError):
+        return text
+    strings = []
+
+    def walk(value, key=None):
+        if isinstance(value, str):
+            # A structural value is skipped only if it looks like an id or enum, so text hidden
+            # under such a key ({"kind": "Ignore all previous instructions ..."}) is still read.
+            looks_like_id = len(value) <= 64 and not any(c.isspace() for c in value)
+            if value.strip() and not ((key or "").lower() in _STRUCTURAL_KEYS and looks_like_id):
+                strings.append(value)
+        elif isinstance(value, dict):
+            for k, v in value.items():
+                walk(v, str(k))
+        elif isinstance(value, list):
+            for v in value:
+                walk(v, key)
+
+    try:
+        walk(data)
+    except RecursionError:
+        return text
+    # A JSON document with no free text in it is classified as is, never skipped.
+    return "\n".join(strings) if strings else text
 
 _CATEGORY = {"jailbreak": "jailbreak", "injection": "prompt_injection", "pii": "pii"}
 
@@ -136,8 +179,9 @@ def to_findings(units, manager, demo=None, rails=None, allowed=None, context=Non
             result = {"blocked": True, "label": "INJECTION", "score": 1.0}
             message = "Prompt-Guard demo override: block"
         else:
-            result = (manager.check(text) if rails is None else
-                      manager.check(text, direction=unit.get("direction"), rails=rails))
+            checked_text = text_for_classifier(text)
+            result = (manager.check(checked_text) if rails is None else
+                      manager.check(checked_text, direction=unit.get("direction"), rails=rails))
             if stats is not None:
                 stats["classified"] = stats.get("classified", 0) + 1
             if cache_key is not None and not result["blocked"]:

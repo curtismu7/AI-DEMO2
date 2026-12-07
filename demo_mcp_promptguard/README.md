@@ -36,6 +36,18 @@ category's block threshold makes the gateway block:
 | `PROMPTGUARD_BENIGN_LABELS` | `benign,label_0,safe` | labels that never fire |
 | `PORT` | `8086` | 8080–8085 are taken by other sidecars |
 | `PROMPTGUARD_CHECK_ALL_UNITS` | unset | `1` classifies every unit on every call (no allowed-text cache) |
+| `PROMPTGUARD_UNWRAP_JSON` | `1` | `0` classifies a JSON unit's raw text instead of the strings inside it |
+
+**JSON units (A2A).** On the A2A path the gateway sends JSON, not plain text. The classifier
+scores JSON syntax itself as an injection: on 2026-12-07 a harmless A2A message ("Review Carol
+Nguyen's access.") was flagged INJECTION, and the parts list `[{"kind": "text", "text": "..."}]`
+scores 1.00 while the same sentence as plain text passes. So when a unit's text is a JSON object
+or array, the sidecar classifies the string values inside it, one per line. Values under
+structural keys (`kind`, `role`, `messageId`, `id`, `jsonrpc`, `method`, `contextId`, `taskId`,
+`mimeType`, `type`, `code`) are skipped only when they look like ids or enums (64 characters or
+fewer, no spaces), so text hidden under such a key is still read. Text that is not JSON, JSON with
+no strings, and JSON nested too deeply to parse are classified as they are. A finding still points
+at the unit and quotes its raw text.
 
 **Allowed-text cache.** The gateway sends every user turn of a conversation on every LLM call,
 one unit per message (measured 2026-12-07: a user/assistant/user call arrived as 2 request units,
