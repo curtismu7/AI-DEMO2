@@ -20,6 +20,11 @@ On 12 October 2026 the demo_mcp_promptguard sidecar — the NeMo-rails + Protect
 - **Block Agreement = `off` — ML Blocks Alone** (a detector finding blocks on its own)
 - Sidecar Fail Closed and the guardrail-level Fail Closed stay **off** (fail open)
 
+**Update 2026-12-07.** The 11 keys that now carry the External Guardrail (tenant `5bfb4e12`) use
+timeout **5000 ms** and **Sidecar Fail Closed on**: a sidecar 5xx or timeout refuses the call with
+HTTP 400. The guardrail-level Fail Closed was not changed. Why and what was measured:
+[AGENTLESS-CONFIGURATION.md](AGENTLESS-CONFIGURATION.md) (console-panel section).
+
 The per-detector behaviour, the `/inspect` wire contract and the Block Agreement semantics are measured in the guardrails guides — this page is the rollout record: what was set, on which keys, and what the bulk edit surfaced. The llama.cpp key's end-to-end block (harmless → 200 with sidecar `allow`; injection → 400 `content_blocked`, sidecar logged `INJECTION (1.00)`, gateway `AIGuard` JSON with mitre_atlas / nist_ai_rmf / owasp_llm mappings) was tested the same day and lives in the [v1.261009 demo runbook](GATEWAY-RELEASE-v1.261009-DEMO.md).
 
 Why Block Agreement `off`: it is the only mode where the external detector can be *proven* to block — under `unit`/`inspection` a built-in must agree, which makes the sidecar unfalsifiable in a demo. The built-ins run in every mode, so obvious injections are blocked either way; `off` adds the detector's own verdicts as a third, independent block source.

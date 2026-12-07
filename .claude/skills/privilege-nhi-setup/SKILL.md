@@ -100,8 +100,10 @@ chain middle agent and fixed it by switching the door to Static Token. [verified
   screen on agent-to-agent calls; a signed-in person calling the same agent is not screened.
 - **Defaults mostly alert, they don't block.** A jailbreak and an impersonation both reached the
   remote agent with only an alert in the log. Raise thresholds to sanitize/block deliberately.
-- We rolled one external ML sidecar (`http://localhost:8086/inspect`, timeout 1000, Fail Closed
-  off, Block Agreement **"Off — ML Blocks Alone"**) across all 10 keys. Block Agreement off is
+- We rolled one external ML sidecar (`http://localhost:8086/inspect`, Block Agreement
+  **"Off — ML Blocks Alone"**) across the keys; since 2026-12-07 all 11 use timeout 5000 with
+  Sidecar Fail Closed **on** (a sidecar error or timeout refuses the call; 1000 ms was too short
+  for real conversations). Block Agreement off is
   the only mode that's provable (built-ins have to agree otherwise). Check existing keys — one
   had `inspection` set from before. [verified]
 - **Expired keys are edit-locked on step 1.** The wizard won't Continue until you bump the
