@@ -21,17 +21,29 @@ Its default model is the public `protectai/deberta-v3-base-prompt-injection-v2`
 (the ML Sidecar fields stay disabled until it is on). Then ML Sidecar URL
 `http://localhost:8086/inspect`, Timeout `5000`, Auth Header blank (the sidecar
 checks none), and **Block Agreement `off`** if you want the sidecar to block on
-its own (see the merge rule below). **Sidecar Fail Closed:** turn it on only once
-a block from the sidecar is proven on that key. With it on, a sidecar 5xx or a
-timeout refuses the call (HTTP 400) instead of letting it through uninspected.
-State on tenant `5bfb4e12` (2026-12-07): all 11 keys with the External Guardrail
-on (`pgc-agent-llm`, `anthropic`, `openai`, `groq`, `local`, `ollama`, `llama.cpp`,
-`LM-Stuidio`, `langchain-caller`, `lab-a2a-main-key`, `meta.llama3-2-3b-instruct`)
-use Timeout `5000` with Fail Closed **on**. Measured live on `pgc-agent-llm`: a new
-3-message conversation passed in 3.0 s, an injection was refused with
-`prompt_injection`, and a 9-turn call passed in 4.7 s because the gateway sent
-only 4 request units (one sample). Timeout `1000` is too short: most real
-conversations then overrun it.
+its own (see the merge rule below). **Sidecar Fail Closed** (`Webhook.FailClosed`;
+not the guardrail-level Fail Closed): with it on, a sidecar 5xx or a timeout refuses
+the call (HTTP 400) instead of letting it through uninspected. Prove a sidecar block
+on a key before turning it on there.
+State on tenant `5bfb4e12` (2026-12-07, owner): all 11 keys with the External
+Guardrail on (`pgc-agent-llm`, `anthropic`, `openai`, `groq`, `local`, `ollama`,
+`llama.cpp`, `LM-Stuidio`, `langchain-caller`, `lab-a2a-main-key`,
+`meta.llama3-2-3b-instruct`) use Timeout `5000` with Sidecar Fail Closed **on**; the
+guardrail-level Fail Closed is unchanged. **Only `pgc-agent-llm` was checked live**;
+the other 10 were switched on the owner's call without a check on each key, and the
+two A2A-only keys (`langchain-caller`, `lab-a2a-main-key`) carry the open A2A-path
+question in [AGENT-REGISTRY-SIDECAR-ROLLOUT.md](AGENT-REGISTRY-SIDECAR-ROLLOUT.md).
+Measured on `pgc-agent-llm` (`/llm/anthropic/v1/messages`): a new 3-message
+conversation passed in 3.0 s; an injection got HTTP 400 with `error.code`
+`content_blocked` and message `request blocked by security policy: prompt_injection`,
+while the sidecar logged `flagged INJECTION (1.00)` (built-in detectors may have fired
+too); a 9-turn call passed in 4.7 s because the gateway sent only 4 request units (one
+sample). Timeout `1000` is too short: most real conversations overrun it. Because the
+sidecar runs one inspection at a time, several concurrent calls on one node queue,
+and with Fail Closed on the last can pass 5 s and be refused (TECH_DEBT.md,
+2026-12-06 entry, item 2). If every call on these keys starts failing after a sidecar
+change, check `kubectl logs -c mcp-promptguard` and the pod's readiness first; turning
+Sidecar Fail Closed off on the keys restores fail-open.
 
 **Request** — `POST <url>`, `application/json`:
 

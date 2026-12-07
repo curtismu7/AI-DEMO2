@@ -22,8 +22,10 @@ On 12 October 2026 the demo_mcp_promptguard sidecar — the NeMo-rails + Protect
 
 **Update 2026-12-07.** The 11 keys that now carry the External Guardrail (tenant `5bfb4e12`) use
 timeout **5000 ms** and **Sidecar Fail Closed on**: a sidecar 5xx or timeout refuses the call with
-HTTP 400. The guardrail-level Fail Closed was not changed. Why and what was measured:
-[AGENTLESS-CONFIGURATION.md](AGENTLESS-CONFIGURATION.md) (console-panel section).
+HTTP 400. The guardrail-level Fail Closed was not changed. Only `pgc-agent-llm` was checked live;
+the A2A-path question below is still open for `langchain-caller` and `lab-a2a-main-key`. Why and what
+was measured: [AGENTLESS-CONFIGURATION.md](AGENTLESS-CONFIGURATION.md) (console-panel section). The
+recipe below gives the current settings.
 
 The per-detector behaviour, the `/inspect` wire contract and the Block Agreement semantics are measured in the guardrails guides — this page is the rollout record: what was set, on which keys, and what the bulk edit surfaced. The llama.cpp key's end-to-end block (harmless → 200 with sidecar `allow`; injection → 400 `content_blocked`, sidecar logged `INJECTION (1.00)`, gateway `AIGuard` JSON with mitre_atlas / nist_ai_rmf / owasp_llm mappings) was tested the same day and lives in the [v1.261009 demo runbook](GATEWAY-RELEASE-v1.261009-DEMO.md).
 
@@ -34,9 +36,9 @@ Why Block Agreement `off`: it is the only mode where the external detector can b
 Console → Agent Registry → key row → **Edit** → **Continue** ×2 to step 3 (Runtime Protection):
 
 1. Expand **External Inspection** → click the **External Guardrail** chip (0/1 → 1/1 Active). The console then warns "ML Sidecar URL is Required When The External Guardrail Detector Is Enabled" until step 2 is done.
-2. Expand **Advanced — ML Sidecar** → **ML Sidecar URL** `http://localhost:8086/inspect`, **Sidecar Timeout (ms)** `1000`, **Auth Header** blank.
-3. **Block Agreement** → **Off — ML Blocks Alone**. Leave **Sidecar Fail Closed** unchecked.
-4. **Continue** → review shows "Payload threat protection: Enabled Yes, Fail closed No (fail open)", ML Sidecar URL/timeout, Sidecar Fail Closed No, Block Agreement off → **Save Changes**.
+2. Expand **Advanced — ML Sidecar** → **ML Sidecar URL** `http://localhost:8086/inspect`, **Sidecar Timeout (ms)** `5000` (was `1000` until 2026-12-07), **Auth Header** blank.
+3. **Block Agreement** → **Off — ML Blocks Alone**. **Sidecar Fail Closed**: check it once a sidecar block is proven on the key (all 11 keys have it checked since 2026-12-07; it was unchecked until then).
+4. **Continue** → review shows "Payload threat protection: Enabled Yes, Fail closed No (fail open)" (the guardrail level, unchanged), ML Sidecar URL/timeout, Sidecar Fail Closed Yes, Block Agreement off → **Save Changes**.
 
 The same screen and fields exist on the **Add Agent** wizard; a new key created after this rollout should get the same five settings there. Console walkthrough with screenshots: [AIGuard (Runtime Protection)](GATEWAY-AIGUARD.md).
 

@@ -135,7 +135,9 @@ What the gap meant, and what is left:
 - **Inspectors fail open unless the key says otherwise (measured 2026-12-06).** In the API the console's
   External Guardrail is the AI Guard `webhook` detector (`Spec.AIGuardConfig.Detectors.webhook`,
   `Webhook.URL`, `Webhook.TimeoutMS`, `Webhook.FailClosed`). 11 keys have it on, pointed at
-  `http://localhost:8086/inspect` with `FailClosed` false: `LM-Stuidio`, `anthropic`, `groq`,
+  `http://localhost:8086/inspect` (with `FailClosed` false until 2026-12-07; since then `FailClosed` true
+  and `TimeoutMS` 5000, so a node whose `mcp-promptguard` is down or slow refuses those keys' calls with
+  400 instead of passing them): `LM-Stuidio`, `anthropic`, `groq`,
   `lab-a2a-main-key`, `langchain-caller`, `llama.cpp`, `local`, `meta.llama3-2-3b-instruct`, `ollama`,
   `openai`, `pgc-agent-llm` (`lab-a2a-worker-key` has the URL with the detector off). Test on
   `lab-banking-full-key` (MCP door `lab-banking-full`, `tools/call get_portfolio_summary`) with the URL at a

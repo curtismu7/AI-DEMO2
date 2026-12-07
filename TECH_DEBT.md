@@ -25,12 +25,15 @@ spec `docs/superpowers/specs/2026-12-06-promptguard-head-tail-windows.md`).
 1. The NeMo engine (`detectors.py`, `NeMoDetector`) still passes `truncation: True` only when its pipeline is
    built, which transformers 5.x ignores, so it reads whole texts: seconds and gigabytes on a long prompt.
 2. `server.py` runs each `/inspect` under one lock, so concurrent calls queue and the last waits for all.
+   Since 2026-12-07 Sidecar Fail Closed is on, so this is an availability risk: a queued inspection that
+   passes the 5000 ms timeout is refused (HTTP 400), not passed uninspected.
 3. The 11 keys that use the inspector allowed 1000 ms with Fail Closed off. Even fixed, a 10 KB prompt takes about
    1.9 s and an 8-text conversation about 5.3 s on 2 CPUs, so those calls still passed uninspected. 2026-12-07:
    the keys allow 5000 ms (owner), and the sidecar skips texts it already allowed
    (spec `docs/superpowers/specs/2026-12-07-promptguard-newest-unit.md`), so a call costs about one pass per
-   new text, not per turn. Fail Closed was turned on for all 11 keys the same day (owner), after live checks on
-   `pgc-agent-llm`, so item 3 is done.
+   new text, not per turn. Sidecar Fail Closed (`Webhook.FailClosed`; the guardrail-level Fail Closed is
+   unchanged) was turned on for all 11 keys the same day (owner), after live checks on `pgc-agent-llm` only,
+   so item 3 is done; the other 10 keys were not checked one by one.
 4. The middle of a text over 510 tokens is not read (owner decision); padding an injection hides it.
 
 **Why it wasn't fixed now.** The NeMo engine is opt-in and not in the deployed image; the lock keeps engine
@@ -39,8 +42,8 @@ done 2026-12-07.)
 
 **What the real fix looks like.** Pass truncation per call in the NeMo `hf_classifier` parameters (or apply the
 classifier's windows before NeMo); a read/write lock or a worker pool with a bounded queue; a faster model
-(ONNX, or a smaller classifier) so more headroom is left under the 5000 ms timeout now that it blocks (Fail
-Closed on): a sidecar 5xx or a slow inspection refuses those keys' calls.
+(ONNX, or a smaller classifier) so more headroom is left under the 5000 ms timeout now that it blocks (Sidecar
+Fail Closed on): a sidecar 5xx or a slow inspection refuses those keys' calls.
 
 ### [ ] 2026-11-04 — Node-only tools 503 through the Node gateway: BANKING_RESOURCE_SERVER_BASE_URL unset
 
