@@ -43,6 +43,7 @@ const AICONTROL_OBJECTS = [
   'lab-aicontrol-full-permit',
   'lab-aicontrol-limited-permit',
   'lab-aicontrol-key-grant',
+  'lab-aicontrol-federated-key-grant',
 ];
 
 // The system words are the backticked values in the `system` row of the §1 table.

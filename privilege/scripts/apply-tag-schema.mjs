@@ -213,7 +213,7 @@ const FAMILIES = [
   // ai-control-LAB door permits and its caller-key grant
   {
     name: 'tag-map-pol-aicontrol',
-    regex: '^lab-aicontrol-((full|limited)-permit|key-grant)$',
+    regex: '^lab-aicontrol-((full|limited)-permit|(federated-)?key-grant)$',
     tags: { env: 'demo', source: 'standalone-LAB', capability: 'banking-transfers', protection: 'governed' },
   },
   {
