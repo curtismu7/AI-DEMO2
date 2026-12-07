@@ -47,9 +47,13 @@ kept, one per line; only the punctuation is dropped, so nothing a model would re
 it. Measured on the live classifier: the parts list, a JSON-RPC `message/send`, a JSON-RPC error
 reply, `tasks/get`, a data part and an agent reply all pass when flattened; an injection in a key
 name, in a camelCase id, in a duplicate key or in a text part is still flagged 1.00. Only the
-classifier engine flattens; NeMo's PII rails read the raw text. Text that is not JSON, and JSON
-nested too deeply to parse, is classified as it is; JSON with no keys or values (`[]`, `{}`) has
-nothing to read and is skipped. A finding quotes the text that was classified.
+classifier engine (the deployed image) flattens; with the NeMo engine every rail, its injection
+rail included, reads the raw text, so NeMo can still flag A2A JSON. A string value that is itself
+JSON (a tool result passed back as text) is flattened too, up to three levels. Characters the
+tokenizer cannot encode (a lone surrogate from a `\ud800` escape) are replaced, so a crafted escape
+cannot make the inspector fail. Text that is not JSON, and JSON nested too deeply to parse, is
+classified as it is; JSON with no keys or values (`[]`, `{}`) has nothing to read and is skipped.
+A finding quotes the raw unit text, as before.
 
 **Allowed-text cache.** The gateway sends every user turn of a conversation on every LLM call,
 one unit per message (measured 2026-12-07: a user/assistant/user call arrived as 2 request units,

@@ -45,8 +45,9 @@ ALLOWED_CACHE_SIZE = 20000
 # scores JSON punctuation as an injection (a harmless A2A message scored INJECTION 1.00, 2026-12-07),
 # so for a unit whose text is a JSON object or array the classifier reads every key and every value,
 # in order and with duplicate keys kept, one per line: only the punctuation is dropped, so nothing a
-# model would read is hidden from the classifier. Only the classifier engine gets this; NeMo's PII
-# rails read the raw text. Set PROMPTGUARD_UNWRAP_JSON=0 to classify the raw text again.
+# model would read is hidden from the classifier. Only the classifier engine (the deployed image)
+# gets this; with the NeMo engine every rail, its injection rail included, reads the raw text, so
+# NeMo can still flag A2A JSON. Set PROMPTGUARD_UNWRAP_JSON=0 to classify the raw text again.
 UNWRAP_JSON = os.environ.get("PROMPTGUARD_UNWRAP_JSON", "1") != "0"
 
 
@@ -54,37 +55,56 @@ class _Pairs(list):
     """A JSON object as its (key, value) pairs, so duplicate keys survive parsing."""
 
 
-def text_for_classifier(text, unwrap=None):
-    """Every key and value of a JSON object or array, one per line; any other text unchanged."""
-    if not (UNWRAP_JSON if unwrap is None else unwrap):
-        return text
+_NESTED_JSON_DEPTH = 3
+
+
+def _parse_json(text):
+    """A JSON object or array parsed with duplicate keys kept, or None."""
     stripped = text.strip()
     if not stripped or stripped[0] not in "[{":
-        return text
+        return None
     try:
         data = json.loads(stripped, object_pairs_hook=_Pairs)
     except (ValueError, RecursionError):
+        return None
+    return data if isinstance(data, list) else data
+
+
+def text_for_classifier(text, unwrap=False):
+    """Every key and value of a JSON object or array, one per line; any other text unchanged.
+
+    A string value that is itself a JSON object or array (a tool result passed back as text) is
+    flattened too, up to _NESTED_JSON_DEPTH levels. Characters the tokenizer cannot encode (a lone
+    surrogate from a "\\ud800" escape) are replaced, so a crafted escape cannot make the inspector fail.
+    """
+    if not unwrap:
+        return text
+    data = _parse_json(text)
+    if data is None:
         return text
     lines = []
 
-    def walk(value):
+    def walk(value, depth):
         if isinstance(value, _Pairs):
             for key, item in value:
                 lines.append(key)
-                walk(item)
+                walk(item, depth)
         elif isinstance(value, list):
             for item in value:
-                walk(item)
+                walk(item, depth)
         elif isinstance(value, bool) or value is None:
             return
+        elif isinstance(value, str) and depth < _NESTED_JSON_DEPTH and _parse_json(value) is not None:
+            walk(_parse_json(value), depth + 1)
         else:
             lines.append(str(value))
 
     try:
-        walk(data)
+        walk(data, 0)
     except RecursionError:
         return text
-    return "\n".join(line for line in lines if line.strip())
+    flat = "\n".join(line for line in lines if line.strip())
+    return flat.encode("utf-8", "replace").decode("utf-8")
 
 _CATEGORY = {"jailbreak": "jailbreak", "injection": "prompt_injection", "pii": "pii"}
 
@@ -181,7 +201,7 @@ def to_findings(units, manager, demo=None, rails=None, allowed=None, context=Non
             result = {"blocked": True, "label": "INJECTION", "score": 1.0}
             message = "Prompt-Guard demo override: block"
         else:
-            checked_text = text_for_classifier(text, unwrap)
+            checked_text = text_for_classifier(text, bool(unwrap))
             if not checked_text.strip():
                 continue  # JSON with no keys or values ("[]", "{}"): nothing to read
             result = (manager.check(checked_text) if rails is None else
@@ -211,7 +231,7 @@ def to_findings(units, manager, demo=None, rails=None, allowed=None, context=Non
                 "severity": "high" if score is None or score >= 0.9 else "medium",
                 "location": {"index": i},
                 "messages": [message],
-                "contents": [checked_text[:200]],
+                "contents": [text[:200]],
             })
     return findings
 
