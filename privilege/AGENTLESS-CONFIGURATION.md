@@ -45,6 +45,37 @@ and with Fail Closed on the last can pass 5 s and be refused (TECH_DEBT.md,
 change, check `kubectl logs -c mcp-promptguard` and the pod's readiness first; turning
 Sidecar Fail Closed off on the keys restores fail-open.
 
+**Which units go to the sidecar: `Webhook.Roles` (2026-12-07, owner).** The key's
+`Spec.AIGuardConfig.Webhook.Roles` filters which units the gateway sends to the
+External Guardrail; empty (`[]`) sends every unit. Role names, read from the
+`v1.261204` binary: `system_prompt`, `user_prompt`, `tool_result`, `tool_call` and
+`completion` (the model's reply). All 11 keys above now use
+`["system_prompt","user_prompt","tool_result"]`: every input to the model still goes
+to the sidecar, and the model's own reply and tool calls do not. Privilege's built-in
+detectors still check both directions; the setting changes only what the sidecar sees.
+Why: the DeBERTa classifier is trained on text going into a model, and it scores
+short pieces of a model's reply as injections. The heading
+`## Access Review: Carol Nguyen` and `EXPIRED GRANT IN USE: Carol's … role … expired`
+each scored 1.00, while the whole review passed, and stripping the markdown did not
+fix it. On `llama.cpp`, the A2A demo's chat (`Review Carol Nguyen's access.`) was
+blocked as `external_guardrail` in 4 of 5 runs with `Roles` empty and passed 5 of 5
+with the three roles. An injection in the user prompt was still refused
+(`prompt_injection`), and an injection inside a `tool` message was still refused
+(`malicious_content`, with the sidecar logging `flagged INJECTION (1.00)`). The
+classifier also flags short role-setting system prompts
+(`You are an access-review assistant.` scored 1.00); the owner kept `system_prompt` in
+the list, so reword such a prompt rather than dropping the role.
+After the change on all 11 keys, the live check on 2026-12-07 14:10Z passed. The A2A demo's
+main-to-worker hop, chat with model (4 of 4 runs) and the chain hop through `langchain-caller` to
+`hostile-a2a` all went through. Injections stayed blocked on the A2A hop, the chain and
+`pgc-agent-llm` (HTTP 400 `prompt_injection`), and `pgc-agent-llm`'s 3- and 9-turn calls returned 200.
+
+**Trap: a console save of a key resets these fields.** Editing `lab-a2a-main-key` and
+`langchain-caller` in the console on 2026-12-07 (Remote Agents tick, Anthropic key)
+set `Webhook.FailClosed` back to `false`, which the API had set to `true` earlier that
+day. After any console edit of an inspector key, re-read
+`agentaccesskeys/default/<key>` and check `Webhook.TimeoutMS`, `FailClosed` and `Roles`.
+
 **Request** — `POST <url>`, `application/json`:
 
 ```json
