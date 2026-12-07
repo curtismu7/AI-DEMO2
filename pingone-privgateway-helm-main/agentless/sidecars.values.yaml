@@ -243,7 +243,7 @@ extraContainers:
   # Built by CI on merge (build-images.yml), classifier-only, with the public ProtectAI DeBERTa model baked in
   # (no token). Pin the sha-<merge commit> tag of a successful build-images run; never `latest`.
   - name: mcp-promptguard
-    image: ghcr.io/curtismu7/ai-demo2-promptguard:sha-007a3662f8470002158324167969651b02928116
+    image: ghcr.io/curtismu7/ai-demo2-promptguard:sha-edfb41083baff78a6bcae4d3ee32816103be9a09
     imagePullPolicy: Always
     env:
       - name: PORT
