@@ -128,3 +128,19 @@ test('a dry run writes nothing and a second apply changes nothing', () => {
     const again = run(run(freshPf()));
     assert.deepEqual(again.writes, []);
 });
+
+test('the gateway OBO policy also accepts an actor token, and act names it', () => {
+    const old = run(freshPf());
+    const key = 'oauth/tokenExchange/processor/policies/aiDemoPfGwOboPolicy';
+    // A PingFederate provisioned before actor support: subject-only mapping.
+    old.pf[key].processorMappings = old.pf[key].processorMappings.filter((m) => !m.actorTokenType);
+    const state = run(old);
+    const [plain, withActor] = state.pf[key].processorMappings;
+    assert.equal(plain.actorTokenType, undefined);
+    assert.equal(withActor.actorTokenType, 'urn:ietf:params:oauth:token-type:access_token');
+    assert.equal(withActor.actorTokenProcessor.id, 'aiDemoPfAccessSubjectProcessor');
+    assert.deepEqual(withActor.attributeContractFulfillment.actor, { source: { type: 'ACTOR_TOKEN' }, value: 'sub' });
+    assert.equal(state.pf[key].actorTokenRequired, false);
+    const mapping = Object.entries(state.pf).find(([k]) => k.startsWith('oauth/accessTokenMappings/') && k.includes('aiDemoPfGwOboPolicy'))[1];
+    assert.match(mapping.attributeContractFulfillment.act.value, /tepp\.actor/);
+});
