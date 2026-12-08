@@ -190,7 +190,7 @@ data:
     const TIMEOUT_MS = 15000;
     const RETRY_LIMIT_MS = 2000;
     const MAX_CALLS = 4;
-    const TOOLS = ['explain', 'run_scenario', 'configure_key', 'run_prompt', 'reset_demo'];
+    const TOOLS = ['explain', 'run_scenario', 'configure_key', 'run_prompt', 'reset_demo', 'lookup_flight', 'lookup_booking', 'book_flight'];
     const SYSTEM = [
       'You are the demo-agent of a Model Armor teaching lab. You NEVER execute anything.',
       'You choose tool calls; the lab executes them after validation.',
@@ -200,6 +200,12 @@ data:
       'Tool notes: explain takes {"topic":"model-armor"}; run_scenario takes a scenarioId',
       'from context.scenarios; configure_key takes inspector/authority/failMode/inspectorState/timeoutMs;',
       'run_prompt takes {"prompt":"<text>"}; reset_demo takes {}.',
+      'Travel tools (local fixtures only): when the visitor asks to book, reserve or buy a',
+      'seat or trip ALWAYS emit book_flight (never explain and never run_scenario). For',
+      'flight status, lookup_flight with {"flight":"PA 204"}. When they name a booking',
+      'reference use lookup_booking with that reference. Use explain ONLY when no action',
+      'applies at all. book_flight takes from/to/who (airport three-letter codes + name);',
+      'lookup_booking takes {"ref":"PA-204-001"}. Unknown flight/booking references ask.',
       'If the message mixes teaching questions with actions, set assistantText to a short',
       'explanation and add the matching tool calls. Never invent tool names or arguments.',
     ].join('\n');
