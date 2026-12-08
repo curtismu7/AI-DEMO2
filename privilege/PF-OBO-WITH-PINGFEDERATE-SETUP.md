@@ -353,6 +353,34 @@ Before a customer demo of the OBO shape: re-run the provision script (`--apply` 
 when in place), then one exchange with a real user subject token and one `tools/list` —
 see section 9.1 for the exact transcript from 2026-11-13.
 
+## Two-token OBO: `X-Actor-Token` (gateway Auth Mode OBO)
+
+**[verified]** 2026-12-07, gateway v1.261204, door `lab-obo-pf`. The gateway does the exchange and
+relays the caller's second token to PingFederate as the RFC 8693 `actor_token`.
+
+| Header | Carries |
+|---|---|
+| `Authorization: Bearer <token>` | the subject. Here the agent's token with `sub` = user (section 8) |
+| `X-Actor-Token: Bearer <token>` | the actor. Here a PingFederate client-credentials token |
+| `X-Actor-Token-Type` | `urn:ietf:params:oauth:token-type:access_token` |
+
+| Sent | Result |
+|---|---|
+| no actor header | 200, `act` = `privilege-gw-obo` with the agent nested |
+| valid actor | 200, `act` = the actor's `sub` with the agent nested |
+| garbage actor | 502 (PingFederate refuses the exchange) |
+| type header without a token | 400 from the gateway |
+
+PingFederate needs an actor token processor on the exchange policy (`aiDemoPfGwOboPolicy`); without
+one any actor gives 502, "Invalid configuration" in the gateway log. The provision script sets it up.
+The gateway does not validate the actor token, and there is no may-act rule here: any token the
+processor accepts can be named as actor. Not tested: a SPIRE JWT-SVID actor, or a raw user token in
+`Authorization`.
+
+**Postman collection:** [download](https://raw.githubusercontent.com/curtismu7/AI-DEMO2/main/privilege/postman/privilege-obo-two-token.postman_collection.json) (save as `.json`, then Import) or
+[view on GitHub](https://github.com/curtismu7/AI-DEMO2/blob/main/privilege/postman/privilege-obo-two-token.postman_collection.json).
+Fill in the collection variables `agent_client_secret`, `redirect_uri`, `username` and `password`, then run in order.
+
 ## 10. Related
 
 - [`PF-TOKEN-EXCHANGE-PASS-AGENT-TOKEN.md`](PF-TOKEN-EXCHANGE-PASS-AGENT-TOKEN.md) — the

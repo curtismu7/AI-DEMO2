@@ -496,13 +496,29 @@ async function main() {
         ...POLICY,
         id: GW_POLICY_ID,
         name: 'AI Demo PF Privilege gateway OBO Exchange',
-        processorMappings: [{ ...POLICY.processorMappings[0], subjectTokenType: ACCESS_TOKEN_TYPE }],
+        attributeContract: {
+            ...POLICY.attributeContract,
+            extendedAttributes: [...POLICY.attributeContract.extendedAttributes, { name: 'actor' }],
+        },
+        // Two mappings: without an actor, and with one (the caller's X-Actor-Token, which the
+        // gateway relays unvalidated, so this processor is what checks it).
+        processorMappings: [null, ACCESS_TOKEN_TYPE].map((actorType) => ({
+            ...POLICY.processorMappings[0],
+            subjectTokenType: ACCESS_TOKEN_TYPE,
+            attributeContractFulfillment: {
+                ...POLICY.processorMappings[0].attributeContractFulfillment,
+                actor: actorType ? { source: { type: 'ACTOR_TOKEN' }, value: 'sub' } : { source: { type: 'NO_MAPPING' } },
+            },
+            ...(actorType ? { actorTokenType: actorType, actorTokenProcessor: { id: JWT_PROCESSOR_ID } } : {}),
+        })),
     };
     await step(`policy ${GW_POLICY_ID}`,
         async () => {
             const policy = await find(gwPolicyResource);
-            return !(policy && (policy.processorMappings || []).some((mapping) => mapping.subjectTokenType === ACCESS_TOKEN_TYPE
-                && mapping.subjectTokenProcessor?.id === JWT_PROCESSOR_ID));
+            const mappings = (policy?.processorMappings || []).filter((mapping) => mapping.subjectTokenType === ACCESS_TOKEN_TYPE
+                && mapping.subjectTokenProcessor?.id === JWT_PROCESSOR_ID);
+            return !(mappings.some((mapping) => !mapping.actorTokenType)
+                && mappings.some((mapping) => mapping.actorTokenProcessor?.id === JWT_PROCESSOR_ID));
         },
         async () => (await find(gwPolicyResource)
             ? api('PUT', gwPolicyResource, GW_POLICY)
@@ -510,7 +526,11 @@ async function main() {
 
     const GW_MAPPING_ID = `urn:ietf:params:oauth:grant-type:token-exchange|${GW_POLICY_ID}|${GW_ATM_ID}`;
     const gwMappingResource = `oauth/accessTokenMappings/${GW_MAPPING_ID.split('|').map(encodeURIComponent).join('%7C')}`;
-    const GW_ACT_EXPR = `#{"sub": "${GW_CLIENT_ID}", "act": #{"sub": #this.get("tepp.client_id").toString()}}`;
+    // With an actor token, act names that actor instead of the gateway.
+    const GW_AGENT_EXPR = '#{"sub": #this.get("tepp.client_id").toString()}';
+    const GW_ACT_EXPR = `#actor = #this.get("tepp.actor"), (#actor == null || #actor.toString() == "") `
+        + `? #{"sub": "${GW_CLIENT_ID}", "act": ${GW_AGENT_EXPR}} `
+        + `: #{"sub": #actor.toString(), "act": ${GW_AGENT_EXPR}}`;
     const GW_MAPPING = {
         ...MAPPING,
         // act names the gateway, the exchanging party, with the agent nested as the
