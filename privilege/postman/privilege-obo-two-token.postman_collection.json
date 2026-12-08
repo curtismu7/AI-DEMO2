@@ -1,0 +1,571 @@
+{
+  "info": {
+    "name": "Privilege gateway OBO with two tokens (X-Actor-Token)",
+    "description": "Fill in the collection variables agent_client_secret, redirect_uri, username, password (and signin_client_secret with signin_auth=basic or post if the sign-in client is confidential). Run the requests in order. Never save secrets into a copy you share.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "pf",
+      "value": "https://cmuir-pf.ping-devops.com"
+    },
+    {
+      "key": "door",
+      "value": "https://mcpgw.ai-demo.ping-devops.com/lab-obo-pf/mcp"
+    },
+    {
+      "key": "agent_client_id",
+      "value": "pf-route-c-test"
+    },
+    {
+      "key": "agent_client_secret",
+      "value": ""
+    },
+    {
+      "key": "gateway_client_id",
+      "value": "privilege-gw-obo"
+    },
+    {
+      "key": "signin_client_id",
+      "value": "ai-demo-pf-user"
+    },
+    {
+      "key": "signin_client_secret",
+      "value": ""
+    },
+    {
+      "key": "signin_auth",
+      "value": "none"
+    },
+    {
+      "key": "redirect_uri",
+      "value": ""
+    },
+    {
+      "key": "username",
+      "value": ""
+    },
+    {
+      "key": "password",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Actor token (client credentials)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          },
+          {
+            "key": "Authorization",
+            "value": "{{agent_basic}}"
+          }
+        ],
+        "url": {
+          "raw": "{{pf}}/as/token.oauth2",
+          "host": [
+            "{{pf}}"
+          ],
+          "path": [
+            "as",
+            "token.oauth2"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "grant_type",
+              "value": "client_credentials"
+            },
+            {
+              "key": "resource",
+              "value": "{{door}}"
+            },
+            {
+              "key": "scope",
+              "value": "mcp"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('agent_basic', 'Basic ' + btoa(pm.variables.get('agent_client_id') + ':' + pm.variables.get('agent_client_secret')));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('actor_token issued', function () { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(j.access_token).to.be.a('string'); pm.collectionVariables.set('actor_token', j.access_token); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Start user sign-in (pi.flow)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{pf}}/as/authorization.oauth2?client_id={{signin_client_id}}&response_type=code&response_mode=pi.flow&scope=openid%20profile&redirect_uri={{redirect_uri}}&code_challenge={{code_challenge}}&code_challenge_method=S256",
+          "host": [
+            "{{pf}}"
+          ],
+          "query": [
+            {
+              "key": "client_id",
+              "value": "{{signin_client_id}}"
+            },
+            {
+              "key": "response_type",
+              "value": "code"
+            },
+            {
+              "key": "response_mode",
+              "value": "pi.flow"
+            },
+            {
+              "key": "scope",
+              "value": "openid%20profile"
+            },
+            {
+              "key": "redirect_uri",
+              "value": "{{redirect_uri}}"
+            },
+            {
+              "key": "code_challenge",
+              "value": "{{code_challenge}}"
+            },
+            {
+              "key": "code_challenge_method",
+              "value": "S256"
+            }
+          ],
+          "path": [
+            "as",
+            "authorization.oauth2"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const v = (pm.variables.replaceIn('{{$guid}}') + pm.variables.replaceIn('{{$guid}}')).replace(/-/g, '');",
+              "pm.collectionVariables.set('code_verifier', v);",
+              "pm.collectionVariables.set('code_challenge', CryptoJS.SHA256(v).toString(CryptoJS.enc.Base64).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, ''));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('flow started', function () { pm.expect(pm.response.json().id).to.be.a('string'); pm.collectionVariables.set('flow_id', pm.response.json().id); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Submit username and password",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/vnd.pingidentity.checkUsernamePassword+json"
+          },
+          {
+            "key": "X-XSRF-Header",
+            "value": "PingFederate"
+          }
+        ],
+        "url": {
+          "raw": "{{pf}}/pf-ws/authn/flows/{{flow_id}}",
+          "host": [
+            "{{pf}}"
+          ],
+          "path": [
+            "pf-ws",
+            "authn",
+            "flows",
+            "{{flow_id}}"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"username\": \"{{username}}\", \"password\": \"{{password}}\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('signed in', function () { const c = pm.response.json().authorizeResponse.code; pm.expect(c).to.be.a('string'); pm.collectionVariables.set('code', c); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Redeem code for the user's ID token",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": {
+          "raw": "{{pf}}/as/token.oauth2",
+          "host": [
+            "{{pf}}"
+          ],
+          "path": [
+            "as",
+            "token.oauth2"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "grant_type",
+              "value": "authorization_code"
+            },
+            {
+              "key": "code",
+              "value": "{{code}}"
+            },
+            {
+              "key": "redirect_uri",
+              "value": "{{redirect_uri}}"
+            },
+            {
+              "key": "code_verifier",
+              "value": "{{code_verifier}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const mode = pm.variables.get('signin_auth') || 'none';",
+              "const id = pm.variables.get('signin_client_id'), secret = pm.variables.get('signin_client_secret');",
+              "if (mode === 'basic') { pm.request.headers.add({ key: 'Authorization', value: 'Basic ' + btoa(id + ':' + secret) }); }",
+              "else { pm.request.body.urlencoded.add({ key: 'client_id', value: id }); if (mode === 'post') pm.request.body.urlencoded.add({ key: 'client_secret', value: secret }); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('id_token issued', function () { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(j.id_token).to.be.a('string'); pm.collectionVariables.set('id_token', j.id_token); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Agent token for the user (RFC 8693)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          },
+          {
+            "key": "Authorization",
+            "value": "{{agent_basic}}"
+          }
+        ],
+        "url": {
+          "raw": "{{pf}}/as/token.oauth2",
+          "host": [
+            "{{pf}}"
+          ],
+          "path": [
+            "as",
+            "token.oauth2"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "grant_type",
+              "value": "urn:ietf:params:oauth:grant-type:token-exchange"
+            },
+            {
+              "key": "requested_token_type",
+              "value": "urn:ietf:params:oauth:token-type:access_token"
+            },
+            {
+              "key": "subject_token",
+              "value": "{{id_token}}"
+            },
+            {
+              "key": "subject_token_type",
+              "value": "urn:ietf:params:oauth:token-type:id_token"
+            },
+            {
+              "key": "resource",
+              "value": "{{door}}"
+            },
+            {
+              "key": "scope",
+              "value": "mcp whoami:read"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('agent_basic', 'Basic ' + btoa(pm.variables.get('agent_client_id') + ':' + pm.variables.get('agent_client_secret')));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('agent_token issued', function () { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(j.access_token).to.be.a('string'); pm.collectionVariables.set('agent_token', j.access_token); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. One token: whoami",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{agent_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json, text/event-stream"
+          }
+        ],
+        "url": {
+          "raw": "{{door}}",
+          "host": [
+            "{{door}}"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/call\", \"params\": {\"name\": \"whoami\", \"arguments\": {}}}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const text = pm.response.text();",
+              "const line = text.split('\\n').find(function (l) { return l.indexOf('data:') === 0; });",
+              "pm.test('200 and {{gateway_client_id}} is the current actor', function () {",
+              "  pm.response.to.have.status(200);",
+              "  const msg = JSON.parse(line ? line.slice(5) : text);",
+              "  const seen = JSON.parse(msg.result.content[0].text);",
+              "  console.log('backend saw', JSON.stringify({ subject: seen.subject, actor: seen.actor }));",
+              "  pm.expect(seen.actor.sub).to.eql(pm.variables.replaceIn('{{gateway_client_id}}'));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Two tokens: whoami with X-Actor-Token",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{agent_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json, text/event-stream"
+          },
+          {
+            "key": "X-Actor-Token",
+            "value": "Bearer {{actor_token}}"
+          },
+          {
+            "key": "X-Actor-Token-Type",
+            "value": "urn:ietf:params:oauth:token-type:access_token"
+          }
+        ],
+        "url": {
+          "raw": "{{door}}",
+          "host": [
+            "{{door}}"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/call\", \"params\": {\"name\": \"whoami\", \"arguments\": {}}}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const text = pm.response.text();",
+              "const line = text.split('\\n').find(function (l) { return l.indexOf('data:') === 0; });",
+              "pm.test('200 and {{agent_client_id}} is the current actor', function () {",
+              "  pm.response.to.have.status(200);",
+              "  const msg = JSON.parse(line ? line.slice(5) : text);",
+              "  const seen = JSON.parse(msg.result.content[0].text);",
+              "  console.log('backend saw', JSON.stringify({ subject: seen.subject, actor: seen.actor }));",
+              "  pm.expect(seen.actor.sub).to.eql(pm.variables.replaceIn('{{agent_client_id}}'));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. Garbage actor token is refused",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{agent_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json, text/event-stream"
+          },
+          {
+            "key": "X-Actor-Token",
+            "value": "Bearer not.a.token"
+          },
+          {
+            "key": "X-Actor-Token-Type",
+            "value": "urn:ietf:params:oauth:token-type:jwt"
+          }
+        ],
+        "url": {
+          "raw": "{{door}}",
+          "host": [
+            "{{door}}"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/list\", \"params\": {}}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('502: PingFederate refused the exchange', function () { pm.response.to.have.status(502); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "9. Token type without a token is refused",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{agent_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json, text/event-stream"
+          },
+          {
+            "key": "X-Actor-Token-Type",
+            "value": "urn:ietf:params:oauth:token-type:access_token"
+          }
+        ],
+        "url": {
+          "raw": "{{door}}",
+          "host": [
+            "{{door}}"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/list\", \"params\": {}}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400 from the gateway', function () { pm.response.to.have.status(400); });"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
