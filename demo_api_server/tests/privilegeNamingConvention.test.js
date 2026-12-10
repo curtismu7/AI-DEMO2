@@ -45,6 +45,15 @@ const AICONTROL_OBJECTS = [
   'lab-aicontrol-key-grant',
   'lab-aicontrol-federated-key-grant',
 ];
+const RECOGNIZE_OBJECTS = [
+  'lab-recognize-full',
+  'lab-recognize-limited',
+  'lab-recognize-blocked',
+  'lab-recognize-full-key',
+  'lab-recognize-full-permit',
+  'lab-recognize-limited-permit',
+  'lab-recognize-full-key-grant',
+];
 
 // The system words are the backticked values in the `system` row of the §1 table.
 const systemRow = DOC.split('\n').find((l) => /^\|\s*`system`\s*\|/.test(l));
@@ -58,6 +67,11 @@ describe('privilege/NAMING-CONVENTION.md is a live standard', () => {
   });
 
   it.each(AICONTROL_OBJECTS.map((name) => [name]))('%s is declared in D5 and fits a tag-map family', (name) => {
+    expect(DOC).toContain(`\`${name}\``);
+    expect(hasFamily(name)).toBe(true);
+  });
+
+  it.each(RECOGNIZE_OBJECTS.map((name) => [name]))('%s is declared for recognize-LAB and fits a tag-map family', (name) => {
     expect(DOC).toContain(`\`${name}\``);
     expect(hasFamily(name)).toBe(true);
   });
