@@ -35,7 +35,7 @@ this file is the rulebook going forward.
 | Part | Values | Meaning |
 |---|---|---|
 | `prefix` | `lab-` \| `demo-` \| nothing | `lab-` = test/standalone-lab object, disposable. `demo-` = customer-facing demo object, treated as semi-permanent. No prefix = production demo plumbing (AI-DEMO2 core), never renamed without an owner go. |
-| `system` | `banking`, `agg`, `opensearch`, `obo`, `pftoken`, `a2a`, `meridian`, `muse`, `hostile`, `infra`, `aicontrol` | which backend/system the door fronts |
+| `system` | `banking`, `agg`, `opensearch`, `obo`, `pftoken`, `a2a`, `meridian`, `muse`, `hostile`, `infra`, `aicontrol`, `recognize` | which backend/system the door fronts |
 | `variant` | `full`, `limited`, `blocked`, or a feature word (`hitl`, `governed`, `worker`) | what makes this object different from its siblings |
 
 Examples: `lab-banking-full`, `lab-banking-limited`, `lab-banking-blocked`,
@@ -47,6 +47,12 @@ Spec D5 declares `lab-aicontrol-full`, `lab-aicontrol-limited`, `lab-aicontrol-b
 `lab-aicontrol-limited-permit`, `lab-aicontrol-key-grant` and `lab-aicontrol-federated-key-grant`. The federated key's custodian
 is a `NonHumanIdentity` and it has no `VirtualKey` (§4). The owner creates these objects;
 no `-blocked` permit exists, following §2.
+
+Recognize's face-approval lab declares `lab-recognize-full`, `lab-recognize-limited`, `lab-recognize-blocked`,
+the role-scoped caller key `lab-recognize-full-key`, permits `lab-recognize-full-permit` and
+`lab-recognize-limited-permit`, and grant `lab-recognize-full-key-grant`. These names are reserved for optional
+Real routing in recognize-LAB; no tenant object or credential has been created by this declaration. A live dispatch
+still requires the lab's local policy and face approval, and `-blocked` has no permit, following §2.
 
 **AI policies** (Cedar objects such as a human-in-the-loop hold): `<prefix>-<system>-<variant>-<what>`, with `<what>` = `hold`, `expiry` or `purpose` (one per door, no tool word), named after the door's family, for example `lab-banking-hitl-hold`, `lab-banking-hitl-expiry`, `lab-opensearch-hitl-hold`, `lab-banking-full-purpose`. The Cedar rule keeps matching the **door** name in `context.app`, so renaming the policy never touches the door. The tag map does not cover AI policies (`apply-tag-schema.mjs` tags apps, keys and PAC policies), so `orphan 0` does not check them; this line is the only guard. A missing hold fails open (the call goes through), so check the held call after any change.
 
@@ -167,6 +173,7 @@ Every object must match exactly one `tag-map-*` family regex in
 |---|---|---|
 | `tag-map-banking` | `banking-mcp`, `banking-openapi`, `lab-banking-*` | banking-transfers / governed |
 | `tag-map-aicontrol`, `tag-map-key-aicontrol`, `tag-map-pol-aicontrol` | `lab-aicontrol-*` doors, caller keys, permits and grants | banking-transfers / governed |
+| `tag-map-recognize`, `tag-map-key-recognize`, `tag-map-pol-recognize` | `lab-recognize-*` doors, `lab-recognize-full-key`, permits and its grant | recognize-approval / governed |
 | `tag-map-aggregate` | `aggregate*`, `lab-agg-*` | multi-server-aggregate / governed |
 | `tag-map-opensearch` | `opensearch(-hitl2?)` | access-review-search / governed |
 | `tag-map-hostile` | `hostile-*`, `libre` | hostile-redteam / **hostile** |
@@ -181,8 +188,8 @@ Every object must match exactly one `tag-map-*` family regex in
 Every `tag-map-*` family currently in the script (the drift test keeps this list identical to the script; add a name here in the same edit as the script):
 `tag-map-banking`, `tag-map-aicontrol`, `tag-map-aggregate`, `tag-map-opensearch`, `tag-map-hostile`, `tag-map-a2a`, `tag-map-catalog`, `tag-map-infra`, `tag-map-idjag`,
 `tag-map-meridian`, `tag-map-muse`, `tag-map-key-aggregate`, `tag-map-key-a2a`, `tag-map-key-lab-banking`, `tag-map-key-llm`, `tag-map-key-logging`,
-`tag-map-key-idjag`, `tag-map-key-obs`, `tag-map-pol-lab-banking`, `tag-map-pol-aicontrol`, `tag-map-pol-lab-idjag`, `tag-map-pol-river`, `tag-map-pol-opensearch`,
-`tag-map-pol-aggregate`, `tag-map-pol-a2a`, `tag-map-scratch`, `tag-map-key-spiffe`, `tag-map-pol-spiffe`, `tag-map-key-hitl`, `tag-map-pol-hitl`, `tag-map-banking-hitl`, `tag-map-pol-banking-hitl`, `tag-map-key-aicontrol`.
+`tag-map-key-idjag`, `tag-map-key-obs`, `tag-map-pol-lab-banking`, `tag-map-pol-aicontrol`, `tag-map-pol-recognize`, `tag-map-key-recognize`, `tag-map-pol-lab-idjag`, `tag-map-pol-river`, `tag-map-pol-opensearch`,
+`tag-map-pol-aggregate`, `tag-map-pol-a2a`, `tag-map-scratch`, `tag-map-key-spiffe`, `tag-map-pol-spiffe`, `tag-map-key-hitl`, `tag-map-pol-hitl`, `tag-map-banking-hitl`, `tag-map-pol-banking-hitl`, `tag-map-key-aicontrol`, `tag-map-recognize`.
 
 AI policies are not tagged and match no `tag-map-*` family (`apply-tag-schema.mjs` tags apps, keys and PAC policies), so the Cedar gate names in §1 add **no** family and no regex; the drift test checks their words against `provision-cedar-policies.mjs` instead.
 
@@ -229,6 +236,7 @@ names until the owner applies the overlay (`helm upgrade --reuse-values -f gatew
 
 | Date | Change | Why |
 |---|---|---|
+| 2026-12-10 | recognize-LAB optional Privilege objects declared before they exist: system word `recognize`, door trio `lab-recognize-full` / `-limited` / `-blocked`, role-scoped key `lab-recognize-full-key`, permits `lab-recognize-full-permit` / `lab-recognize-limited-permit` and grant `lab-recognize-full-key-grant`. Added `tag-map-recognize`, `tag-map-key-recognize` and `tag-map-pol-recognize` and a static coverage test; no tenant object, credential or gateway change. Owner creates any live objects, then runs the read-only gateway policy check and tag schema requiring `orphan 0`. | Optional Real MCP dispatch must follow local policy and a valid face approval; the naming and response boundaries were built and stub-tested in recognize-LAB. |
 | 2026-11-23 | Rulebook created: grammar, full/limited/blocked trio, key rules, rename procedure, families (PRs #3686, #3687) | Tenant cleanup after the Pingid-privilege rebuild |
 | 2026-11-23 | Made binding for all repos and agents (§0); drift test added; §8 gateway scheme added; full family list recorded in §5 | Owner request: one naming standard, kept current as apps change |
 | 2026-11-23 | HAProxy backends take the gateway names (chart: callback strip built from the configured node names; overlay updated to `mcpgw-cm-pool1`, `mcpgw-cm-spare1`, `mcpgw-ct-pool2`, `mcpgw-ct-retired1`); not yet applied to the cluster | Gateway naming scheme decided earlier the same day; the fixed `gateway-<n>` regex was the only blocker |

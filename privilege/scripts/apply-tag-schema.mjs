@@ -89,6 +89,12 @@ const FAMILIES = [
     regex: '^lab-aicontrol-(full|limited|blocked)$',
     tags: { env: 'demo', source: 'standalone-LAB', capability: 'banking-transfers', protection: 'governed' },
   },
+  // Recognize face-approval lab — optional Privilege MCP doors
+  {
+    name: 'tag-map-recognize',
+    regex: '^lab-recognize-(full|limited|blocked)$',
+    tags: { env: 'demo', source: 'standalone-LAB', capability: 'recognize-approval', protection: 'governed' },
+  },
   {
     name: 'tag-map-aggregate',
     regex: '^(aggregate(-limited|-none)?|lab-agg-(full|limited|blocked))$',
@@ -150,6 +156,11 @@ const FAMILIES = [
     name: 'tag-map-key-lab-banking',
     regex: '^lab-banking-(full|limited|blocked|hitl|purpose)-key$',
     tags: { env: 'demo', source: 'ai-demo2', capability: 'banking-transfers', protection: 'governed' },
+  },
+  {
+    name: 'tag-map-key-recognize',
+    regex: '^lab-recognize-full-key$',
+    tags: { env: 'demo', source: 'standalone-LAB', capability: 'recognize-approval', protection: 'governed' },
   },
   // ai-control-LAB MCP keys, including its identity-custodian federated key
   {
@@ -215,6 +226,11 @@ const FAMILIES = [
     name: 'tag-map-pol-aicontrol',
     regex: '^lab-aicontrol-((full|limited)-permit|(federated-)?key-grant)$',
     tags: { env: 'demo', source: 'standalone-LAB', capability: 'banking-transfers', protection: 'governed' },
+  },
+  {
+    name: 'tag-map-pol-recognize',
+    regex: '^lab-recognize-((full|limited)-permit|full-key-grant)$',
+    tags: { env: 'demo', source: 'standalone-LAB', capability: 'recognize-approval', protection: 'governed' },
   },
   {
     name: 'tag-map-pol-river',
